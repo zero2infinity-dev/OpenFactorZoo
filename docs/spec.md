@@ -1,6 +1,6 @@
 # Spec: OpenFactorZoo
 
-**Status:** Approved by the owner on 2026-12-13, including the "last 15 years" figure and warning (AC-40), which were added after T2  
+**Status:** Approved by the owner on 2026-12-13, including two later changes: the "last 15 years" figure and warning (AC-40), and the rebuild rules that came out of testing Yahoo's prices (AC-14, AC-20, AC-21, AC-23, AC-25 and AC-41)  
 Acceptance criteria below are the test source. Changing an approved spec needs re-approval.
 
 ## Scope
@@ -46,15 +46,21 @@ The verdict uses one source for both periods, so a change of data can't look lik
 | Grade | Rule |
 | --- | --- |
 | Low | Chen and Zimmermann rate their copy of the paper below `1_good`, or our rebuild's correlation with their returns is below 0.5 |
-| High | Rated `1_good`, and our rebuild's correlation is 0.8 or more |
+| High | Rated `1_good`, our rebuild's correlation is 0.8 or more, and the two averages agree |
 | Medium | Everything else, including good copies we haven't rebuilt yet |
 
+Both comparisons use the months the two sets of returns share. The averages agree if the average monthly gap between them is within two standard errors of zero.
+
 ## Our rebuild
-- **Stocks:** US common stocks listed today on NYSE, Nasdaq or NYSE American.
-- **Prices and volume:** Yahoo Finance, through `yfinance`. It has no reliable history for delisted companies.
+- **Stocks:** Common stocks listed today on NYSE, Nasdaq or NYSE American. Like Chen and Zimmermann's data, this includes foreign companies that list their shares directly, but not depositary receipts. Funds, units, warrants, preferred shares and notes are left out, judging by name.
+- **Prices and volume:** Yahoo Finance, through `yfinance`. It has no reliable history for delisted companies. If fewer than 90% of the stocks come back, the download counts as failed.
+- **Wrong prices:** a monthly gain above 300% counts as 300%. Some of Yahoo's prices are plainly wrong, including one gain of 2,499,900% in a month. Any limit from 200% to 1,000% gave much the same correlations in the trial, so 300% is a judgement.
 - **Accounts:** the SEC's bulk company facts file. A figure counts only from the day after it was filed.
 - **Building the portfolios:** weighting, cut-off, holding period, start month and price filter come from that factor's row in `SignalDoc.csv`. A blank cut-off means the top and bottom 20%, which is the default in Chen and Zimmermann's code.
-- **Start date:** January 2013. Smaller companies only began filing machine-readable accounts in 2011, and several factors need two years of them.
+- **Share counts:** `RealizedVol`, `MaxRet` and `GP` weight stocks by company size, so they need share counts from the SEC's accounts. Yahoo's mostly start in late 2015.
+- **Dates:** January 2013 to the last month of the ready-made returns. Smaller companies only began filing machine-readable accounts in 2011, and several factors need two years of them.
+
+**What it can't show.** Companies that failed or were delisted are missing, so our average returns aren't reliable. In the trial, our 12-month momentum had a correlation of 0.92 with theirs, but averaged 0.27% a month against their 1.48%. That is why the rebuild never decides a verdict.
 
 The signals follow Chen and Zimmermann's code. Where the wording in `SignalDoc.csv` differs, as it does for `Accruals`, the code wins. All changes are over one year unless stated.
 
@@ -172,7 +178,7 @@ Every page has a footer with the data credit and "Research, not investment advic
 - **AC-13** The page shows a sentence for its verdict, with the publication year and the before and after averages filled in. Each of the four verdicts has its own wording. The paper's authors, year and journal are shown.
 
 **Trust**
-- **AC-14** Grades follow the table above: a copy rated `2_fair` is Low whatever the correlation; a `1_good` copy is Medium with no rebuild, Low at 0.49, Medium at 0.50, Medium at 0.79 and High at 0.80.
+- **AC-14** Grades follow the table above: a copy rated `2_fair` is Low whatever the correlation; a `1_good` copy is Medium with no rebuild, Low at 0.49, Medium at 0.50, Medium at 0.79, High at 0.80 if the two averages agree, and Medium at 0.80 if they don't.
 - **AC-15** Every factor page has a reliability note saying that returns are before trading costs, that only the publication year is known, and whether we have rebuilt the factor.
 - **AC-16** Every factor in the "Low risk" group also shows this caveat: "The case for this factor is lower risk, not only higher returns. This verdict only tests returns."
 - **AC-17** The method page states the verdict and grade rules, that about 1 in 50 truly dead factors could still clear the two-standard-error test by luck, how the 50 were picked, that the picks lean towards survivors, and which famous factors were left out and why.
@@ -181,14 +187,15 @@ Every page has a footer with the data credit and "Research, not investment advic
 
 **Our rebuild**
 - **AC-19** Stocks held in a month are chosen only from prices up to the end of the month before. Changing a price during the month never changes which stocks are held that month.
-- **AC-20** Given a small set of made-up prices, the rebuilt monthly returns for `Mom12m`, `Mom6m`, `STreversal`, `RealizedVol` and `MaxRet` match hand-worked answers to within 0.01 percentage points.
-- **AC-21** A rebuilt factor's page shows our rebuild as a second, labelled line from its first month, plus its correlation with the ready-made returns over the months they share. Other pages say "Not rebuilt yet".
+- **AC-20** Given a small set of made-up prices, the rebuilt monthly returns for `Mom12m`, `Mom6m` and `STreversal` match hand-worked answers to within 0.01 percentage points.
+- **AC-21** A rebuilt factor's page shows our rebuild as a second, labelled line from its first month, plus its correlation with the ready-made returns, and both averages, over the months they share. It explains that failed and delisted companies are missing. Other pages say "Not rebuilt yet".
 - **AC-22** Adding, changing or removing a rebuild never changes a verdict.
-- **AC-23** If the price source fails, `make refresh` still saves the new ready-made results, keeps the last good rebuild, says what failed and exits with an error.
+- **AC-23** If the price source fails, or returns fewer than 90% of the stocks, `make refresh` still saves the new ready-made results, keeps the last good rebuild, says what failed and exits with an error.
 - **AC-24** An accounting figure is never used on or before the day it was filed. If a company later restates a figure, earlier months keep using the original.
-- **AC-25** Given a small set of made-up accounts and prices, the rebuilt returns for `Size`, `BMdec`, `SP`, `GP`, `roaq`, `AssetGrowth`, `Accruals` and `ShareIss1Y` match hand-worked answers to within 0.01 percentage points.
+- **AC-25** Given a small set of made-up accounts and prices, the rebuilt returns for `Size`, `BMdec`, `SP`, `GP`, `roaq`, `AssetGrowth`, `Accruals`, `ShareIss1Y`, `RealizedVol` and `MaxRet` match hand-worked answers to within 0.01 percentage points.
 - **AC-26** The page of each rebuilt factor that uses company accounts shows the percentage of companies we have no prices for. It counts companies whose annual report gave a public float of at least $75 million in any year since 2012.
 - **AC-27** If `SEC_USER_AGENT` isn't set, `make refresh` doesn't contact the SEC. It says what to set, then handles the accounting rebuild as a failed source, as in AC-23.
+- **AC-41** In our rebuild, a monthly gain above 300% counts as 300%, both when choosing stocks and when adding up returns.
 
 **Comparing stocks**
 - **AC-28** `make scores` uses only factors that are Alive, rebuilt and not graded Low. If a factor's verdict changes from Alive to Weakened, the next run leaves it out.
