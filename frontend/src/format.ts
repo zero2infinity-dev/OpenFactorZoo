@@ -1,6 +1,10 @@
 /** 0.9055 -> "0.91%". Returns are already stored as percentages. */
 export const percent = (value: number) => `${value.toFixed(2)}%`;
 
+/** 1234.56 -> "1,234.6%". For running totals, which are too big to need two decimals. */
+export const total = (value: number) =>
+  `${value.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+
 /** Rounded down, so a factor just under a verdict's cut-off never shows the cut-off itself. */
 export const kept = (fraction: number) =>
   fraction <= 0 ? "Lost money" : `${Math.floor(fraction * 100)}%`;

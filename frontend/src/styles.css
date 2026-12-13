@@ -16,7 +16,7 @@
     --fg: #fafaf9;
     --muted: #a8a29e;
     --line: #44403c;
-    --accent: #60a5fa;
+    --accent: #338ced;
     --alive: #4ade80;
     --weakened: #fbbf24;
     --unclear: #a8a29e;
@@ -35,6 +35,9 @@ main {
   max-width: 64rem;
   margin: 0 auto;
   padding: 1.5rem 1rem;
+}
+a {
+  color: var(--accent);
 }
 .muted {
   color: var(--muted);
@@ -81,4 +84,62 @@ th {
 }
 .dead {
   --dot: var(--dead);
+}
+.numbers th,
+.numbers td {
+  white-space: normal;
+}
+.chart {
+  position: relative;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+}
+.chart text {
+  fill: var(--muted);
+  font-size: 0.8rem;
+}
+.chart .end {
+  fill: var(--fg);
+  font-weight: 600;
+}
+.chart .grid {
+  stroke: var(--line);
+}
+.chart .series {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart .published {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.chart .crosshair {
+  stroke: var(--muted);
+}
+.chart circle {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.tooltip {
+  position: absolute;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--bg);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tooltip strong {
+  display: block;
+  font-size: 1rem;
 }

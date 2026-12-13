@@ -14,6 +14,21 @@ def verdict(kept: float, after_avg: float, after_se: float) -> str:
     return "unclear"
 
 
+def sentence(verdict: str, pub_year: int, before_avg: float, after_avg: float) -> str:
+    """The verdict in plain English, with the numbers behind it."""
+    start, meaning = {
+        "alive": ("Still alive", "That is at least half of what it used to earn."),
+        "weakened": ("Weakened", "More than half of the return has gone."),
+        "unclear": ("Unclear", "That looks alive, but luck could explain it."),
+        "dead": ("Dead", "Little or nothing is left."),
+    }[verdict]
+    since = f"and {after_avg:.2f}%" if after_avg > 0 else f"but has lost {-after_avg:.2f}%"
+    return (
+        f"{start}. It earned {before_avg:.2f}% a month up to the end of {pub_year}, the year its "
+        f"paper came out, {since} a month since. {meaning}"
+    )
+
+
 def reliability(copy_quality: str, rebuild_corr: float | None) -> str:
     if copy_quality != "1_good" or (rebuild_corr is not None and rebuild_corr < 0.5):
         return "low"

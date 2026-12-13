@@ -1,11 +1,8 @@
+import FactorPage from "./FactorPage";
 import Scoreboard from "./Scoreboard";
 
 export default function App() {
-  return (
-    <main>
-      <h1>OpenFactorZoo</h1>
-      <p>Do famous stock-picking factors still work after their papers were published?</p>
-      <Scoreboard />
-    </main>
-  );
+  // Pages are ordinary links, so the address is all we need to choose one.
+  const factor = window.location.pathname.match(/^\/factor\/([^/]+)$/);
+  return <main>{factor ? <FactorPage slug={factor[1]} /> : <Scoreboard />}</main>;
 }

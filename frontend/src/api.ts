@@ -18,8 +18,30 @@ export type FactorList = {
   factors: Factor[];
 };
 
+export type MonthlyReturn = { month: string; ret_pct: number };
+
+export type FactorDetail = Factor & {
+  summary: string;
+  authors: string;
+  journal: string;
+  after_low: number;
+  after_high: number;
+  before_months: number;
+  after_months: number;
+  verdict_sentence: string;
+  returns: { ready_made: MonthlyReturn[] };
+};
+
 export async function getFactors(): Promise<FactorList> {
   const response = await fetch("/api/factors");
   if (!response.ok) throw new Error(`GET /api/factors returned ${response.status}`);
+  return response.json();
+}
+
+/** Null means there is no such factor. */
+export async function getFactor(slug: string): Promise<FactorDetail | null> {
+  const response = await fetch(`/api/factors/${slug}`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`GET /api/factors/${slug} returned ${response.status}`);
   return response.json();
 }

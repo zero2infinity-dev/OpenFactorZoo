@@ -1,6 +1,6 @@
 import pytest
 
-from app.verdicts import reliability, score, verdict
+from app.verdicts import reliability, score, sentence, verdict
 
 
 def months(first_year: int, last_year: int, values: tuple[float, float]) -> dict[str, float]:
@@ -70,3 +70,42 @@ def test_ac3_kept_and_likely_range_are_worked_out_from_the_returns():
 )
 def test_ac14_reliability_grades(copy_quality, correlation, expected):
     assert reliability(copy_quality, correlation) == expected
+
+
+@pytest.mark.parametrize(
+    ("verdict_name", "after_avg", "expected"),
+    [
+        (
+            "alive",
+            0.591,
+            "Still alive. It earned 0.93% a month up to the end of 1992, the year its paper came "
+            "out, and 0.59% a month since. That is at least half of what it used to earn.",
+        ),
+        (
+            "weakened",
+            0.25,
+            "Weakened. It earned 0.93% a month up to the end of 1992, the year its paper came "
+            "out, and 0.25% a month since. More than half of the return has gone.",
+        ),
+        (
+            "unclear",
+            0.9,
+            "Unclear. It earned 0.93% a month up to the end of 1992, the year its paper came "
+            "out, and 0.90% a month since. That looks alive, but luck could explain it.",
+        ),
+        (
+            "dead",
+            0.03,
+            "Dead. It earned 0.93% a month up to the end of 1992, the year its paper came out, "
+            "and 0.03% a month since. Little or nothing is left.",
+        ),
+        (
+            "dead",
+            -0.07,
+            "Dead. It earned 0.93% a month up to the end of 1992, the year its paper came out, "
+            "but has lost 0.07% a month since. Little or nothing is left.",
+        ),
+    ],
+)
+def test_ac13_each_verdict_has_its_own_sentence(verdict_name, after_avg, expected):
+    assert sentence(verdict_name, 1992, before_avg=0.93, after_avg=after_avg) == expected
