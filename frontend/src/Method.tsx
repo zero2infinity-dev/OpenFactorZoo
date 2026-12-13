@@ -59,7 +59,8 @@ export default function Method() {
       <h2>How reliable each result is</h2>
       <p>
         We use returns that Andrew Chen and Tom Zimmermann rebuilt from the original papers. We are
-        also rebuilding some factors ourselves from free data, to check them.
+        also rebuilding some factors ourselves from free data, to check them. Both the correlation
+        and the averages below use the months the two sets of returns share.
       </p>
       <ul>
         <li>
@@ -67,13 +68,25 @@ export default function Method() {
           between our rebuild and their returns is below 0.5.
         </li>
         <li>
-          <strong>High</strong>: they rate their copy good, and the correlation with our rebuild is
-          0.8 or more.
+          <strong>High</strong>: they rate their copy good, the correlation with our rebuild is 0.8
+          or more, and the two averages are close enough that the gap could be chance.
         </li>
         <li>
           <strong>Medium</strong>: everything else, including good copies we haven't rebuilt yet.
         </li>
       </ul>
+
+      <h2>What our rebuild can't show</h2>
+      <p>
+        It covers stocks listed today, with prices from Yahoo Finance, from January 2013. Companies
+        that failed or were delisted are missing, so our average returns aren't reliable. That is
+        why the rebuild never decides a verdict.
+      </p>
+      <p>
+        Some of Yahoo's prices are plainly wrong, so we count any monthly gain above 300% as 300%.
+        That figure is a judgement. It barely affects the correlations, but it does change our
+        averages.
+      </p>
 
       <h2>How the 50 were picked</h2>
       <p>

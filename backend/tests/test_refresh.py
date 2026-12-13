@@ -4,9 +4,10 @@ import sys
 import pandas as pd
 import pytest
 
-from app import refresh
+from app import rebuild, refresh
 from app.db import connect
-from tests.fixtures.made_up_source import AFTER, DOC_FILE, RETURNS_FILE
+from app.sources import SourceError
+from tests.fixtures.made_up_source import AFTER, DOC_FILE, RETURNS_FILE, rebuild_factors
 
 
 def stored() -> dict[str, list[tuple]]:
@@ -98,7 +99,75 @@ def test_ac5_a_bad_source_stops_the_refresh_and_keeps_old_results(
     assert refresh_count() == 1
 
 
+def verdicts() -> list[tuple]:
+    with connect() as conn:
+        rows = conn.execute("SELECT slug, verdict, kept, after_avg FROM results ORDER BY slug")
+        return [tuple(r) for r in rows]
+
+
+def test_ac22_a_rebuild_never_changes_a_verdict(client, source, monkeypatch):
+    monkeypatch.setattr(rebuild, "rebuild_factors", lambda *_: {})
+    refresh.main()
+    without = verdicts()
+
+    monkeypatch.setattr(rebuild, "rebuild_factors", rebuild_factors)
+    refresh.main()
+    assert verdicts() == without
+
+    def opposite(doc, last_month):
+        months = rebuild_factors(doc, last_month)["Mom6m"]
+        return {slug: {m: -9 * r for m, r in months.items()} for slug in ("BMdec", "Mom6m")}
+
+    monkeypatch.setattr(rebuild, "rebuild_factors", opposite)
+    refresh.main()
+    assert verdicts() == without
+    # Factors that are no longer rebuilt lose their old rebuild.
+    with connect() as conn:
+        slugs = conn.execute("SELECT DISTINCT slug FROM returns WHERE source = 'rebuild'")
+        assert {r["slug"] for r in slugs} == {"BMdec", "Mom6m"}
+
+
+def rebuilt_rows() -> list[tuple]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM returns WHERE source = 'rebuild' ORDER BY slug, month")
+        return [tuple(r) for r in rows]
+
+
+def test_ac23_a_failed_rebuild_keeps_the_last_one_and_saves_the_rest(client, source, monkeypatch):
+    refresh.main()
+    old_rebuild, old_verdicts = rebuilt_rows(), verdicts()
+
+    path = source / RETURNS_FILE
+    wide = pd.read_parquet(path)
+    wide["BMdec"] = 1.0  # so its "after" average becomes 1.00
+    wide.to_parquet(path)
+
+    def failed(*_):
+        raise SourceError("could not get prices from Yahoo: Too many requests")
+
+    monkeypatch.setattr(rebuild, "rebuild_factors", failed)
+    with pytest.raises(SystemExit) as stopped:
+        refresh.main()
+    assert "Too many requests" in str(stopped.value)
+    assert rebuilt_rows() == old_rebuild
+    assert verdicts() != old_verdicts
+    assert client.get("/api/factors/BMdec").json()["after_avg"] == pytest.approx(1.0)
+    assert client.get("/api/factors/Mom6m").json()["reliability"] == "high"
+
+
+def test_ac23_the_scoreboard_works_if_the_first_rebuild_fails(client, source, monkeypatch):
+    def failed(*_):
+        raise SourceError("no prices")
+
+    monkeypatch.setattr(rebuild, "rebuild_factors", failed)
+    with pytest.raises(SystemExit):
+        refresh.main()
+    body = client.get("/api/factors").json()
+    assert body["data_through"] == "2010-12"
+    assert len(body["factors"]) == 50
+
+
 def test_the_web_app_never_loads_the_data_libraries():
     """The container is built without them (ADR-003)."""
-    code = "import sys, app.main; sys.exit(int('pandas' in sys.modules))"
+    code = "import sys, app.main; sys.exit(len({'pandas', 'yfinance'} & set(sys.modules)))"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0

@@ -1,6 +1,7 @@
 import pytest
 
 from app.verdicts import (
+    compare,
     faded_warning,
     recent_average,
     reliability,
@@ -65,19 +66,51 @@ def test_ac3_kept_and_likely_range_are_worked_out_from_the_returns():
 
 
 @pytest.mark.parametrize(
-    ("copy_quality", "correlation", "expected"),
+    ("copy_quality", "correlation", "averages_agree", "expected"),
     [
-        ("2_fair", None, "low"),
-        ("2_fair", 0.95, "low"),
-        ("1_good", None, "medium"),
-        ("1_good", 0.49, "low"),
-        ("1_good", 0.50, "medium"),
-        ("1_good", 0.79, "medium"),
-        ("1_good", 0.80, "high"),
+        ("2_fair", 0.95, True, "low"),
+        ("1_good", 0.49, True, "low"),
+        ("1_good", 0.50, True, "medium"),
+        ("1_good", 0.79, True, "medium"),
+        ("1_good", 0.80, True, "high"),
+        ("1_good", 0.80, False, "medium"),
     ],
 )
-def test_ac14_reliability_grades(copy_quality, correlation, expected):
-    assert reliability(copy_quality, correlation) == expected
+def test_ac14_reliability_grades(copy_quality, correlation, averages_agree, expected):
+    rebuild = {"corr": correlation, "averages_agree": averages_agree}
+    assert reliability(copy_quality, rebuild) == expected
+
+
+@pytest.mark.parametrize(("copy_quality", "expected"), [("2_fair", "low"), ("1_good", "medium")])
+def test_ac14_reliability_grades_without_a_rebuild(copy_quality, expected):
+    assert reliability(copy_quality, None) == expected
+
+
+def test_ac14_comparison_uses_only_the_months_both_have():
+    theirs = {"2012-12": 50, "2013-01": 1, "2013-02": 2, "2013-03": 3, "2013-04": 4}
+    ours = {"2013-01": 3, "2013-02": 2, "2013-03": 5, "2013-04": 6, "2013-05": 50}
+    result = compare(ours, theirs)
+    assert (result["first_month"], result["last_month"]) == ("2013-01", "2013-04")
+    assert (result["our_avg"], result["their_avg"]) == (4, 2.5)
+    # Differences from the averages are -1, -2, 1, 2 and -1.5, -0.5, 0.5, 1.5.
+    # Their products add up to 6, and 6 / sqrt(10 x 5) = 0.8485.
+    assert result["corr"] == pytest.approx(0.8485, abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("gaps", "agree"),
+    [
+        ((0.7, 2.3), True),
+        ((0.8, 2.2), False),
+        ((-0.7, -2.3), True),
+        ((-0.8, -2.2), False),
+    ],
+)
+def test_ac14_averages_agree_within_two_standard_errors(gaps, agree):
+    # Two gaps of 1.5 +/- d have a standard error of d, so they agree when 1.5 is at most 2d.
+    theirs = {"2013-01": 1, "2013-02": 2}
+    ours = {"2013-01": 1 + gaps[0], "2013-02": 2 + gaps[1]}
+    assert compare(ours, theirs)["averages_agree"] is agree
 
 
 @pytest.mark.parametrize(
@@ -119,20 +152,44 @@ def test_ac13_each_verdict_has_its_own_sentence(verdict_name, after_avg, expecte
     assert sentence(verdict_name, 1992, before_avg=0.93, after_avg=after_avg) == expected
 
 
+REBUILD = {
+    "corr": 0.917,
+    "our_avg": 0.27,
+    "their_avg": 1.48,
+    "averages_agree": False,
+    "first_month": "2013-01",
+    "last_month": "2025-12",
+}
+
+
 @pytest.mark.parametrize(
-    ("grade", "copy_quality", "correlation", "expected"),
+    ("grade", "copy_quality", "rebuild", "expected"),
     [
         ("medium", "1_good", None, ["Medium reliability", "good match", "Not rebuilt yet"]),
         ("low", "2_fair", None, ["Low reliability", "below good", "Not rebuilt yet"]),
-        ("high", "1_good", 0.91, ["High reliability", "good match", "correlation of 0.91"]),
+        ("medium", "1_good", REBUILD, ["Medium reliability", "good match", "We rebuilt it"]),
     ],
 )
 def test_ac15_note_explains_the_grade_costs_dates_and_rebuild(
-    grade, copy_quality, correlation, expected
+    grade, copy_quality, rebuild, expected
 ):
-    note = reliability_note(grade, copy_quality, correlation)
+    note = reliability_note(grade, copy_quality, rebuild)
     for words in [*expected, "before trading costs", "only the year the paper came out"]:
         assert words in note
+
+
+def test_ac21_note_gives_the_correlation_both_averages_and_what_is_missing():
+    note = reliability_note("medium", "1_good", REBUILD)
+    for words in [
+        "January 2013 to December 2025",
+        "correlation of 0.92",
+        "0.27% a month against their 1.48%",
+        "too big to be chance",
+        "failed or were delisted",
+    ]:
+        assert words in note
+    note = reliability_note("high", "1_good", REBUILD | {"averages_agree": True})
+    assert "could be chance" in note
 
 
 def test_ac40_last_15_years_covers_the_latest_180_months():

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getFactor, type FactorDetail, type MonthlyReturn } from "./api";
 import { kept, monthName, percent, total } from "./format";
 import RunningTotal from "./RunningTotal";
+import { rebuildTotal, runningTotal, type MonthTotal } from "./totals";
 
 export default function FactorPage({ slug }: { slug: string }) {
   const [factor, setFactor] = useState<FactorDetail | null>(); // null when there is no such factor
@@ -23,6 +24,8 @@ function Factor({ factor: f }: { factor: FactorDetail }) {
   const returns = f.returns.ready_made;
   const before = returns.slice(0, f.before_months);
   const after = returns.slice(f.before_months);
+  const months = runningTotal(returns);
+  const rebuild = f.returns.rebuild && rebuildTotal(f.returns.rebuild, months);
   return (
     <>
       <h1>{f.name}</h1>
@@ -36,10 +39,12 @@ function Factor({ factor: f }: { factor: FactorDetail }) {
         Every month's return since {monthName(returns[0].month)}, added up. A rising line means the
         factor was earning. A flat line means it had stopped.
       </p>
-      <RunningTotal returns={returns} pubYear={f.pub_year} />
+      <RunningTotal months={months} rebuild={rebuild} pubYear={f.pub_year} />
       <details>
         <summary>Show the numbers</summary>
-        <YearlyNumbers returns={returns} />
+        <div className="table-wrap">
+          <YearlyNumbers months={months} rebuild={rebuild} />
+        </div>
       </details>
 
       <h2>Before and after the paper</h2>
@@ -110,28 +115,32 @@ function Factor({ factor: f }: { factor: FactorDetail }) {
 const period = (returns: MonthlyReturn[]) =>
   `${monthName(returns[0].month)} to ${monthName(returns[returns.length - 1].month)}`;
 
-function YearlyNumbers({ returns }: { returns: MonthlyReturn[] }) {
-  const years = new Map<string, number>();
-  for (const { month, ret_pct } of returns) {
+function YearlyNumbers({ months, rebuild }: { months: MonthTotal[]; rebuild?: MonthTotal[] }) {
+  const added = new Map<string, number>();
+  for (const { month, ret_pct } of months) {
     const year = month.slice(0, 4);
-    years.set(year, (years.get(year) ?? 0) + ret_pct);
+    added.set(year, (added.get(year) ?? 0) + ret_pct);
   }
-  let sum = 0;
+  const yearEnds = (all: MonthTotal[]) => new Map(all.map((m) => [m.month.slice(0, 4), m.total]));
+  const theirs = yearEnds(months);
+  const ours = rebuild && yearEnds(rebuild);
   return (
-    <table>
+    <table className="numbers">
       <thead>
         <tr>
           <th>Year</th>
           <th className="number">Added that year</th>
           <th className="number">Running total</th>
+          {ours && <th className="number">Our rebuild's total</th>}
         </tr>
       </thead>
       <tbody>
-        {[...years].map(([year, added]) => (
+        {[...added].map(([year, sum]) => (
           <tr key={year}>
             <td>{year}</td>
-            <td className="number">{total(added)}</td>
-            <td className="number">{total((sum += added))}</td>
+            <td className="number">{total(sum)}</td>
+            <td className="number">{total(theirs.get(year)!)}</td>
+            {ours && <td className="number">{ours.has(year) ? total(ours.get(year)!) : ""}</td>}
           </tr>
         ))}
       </tbody>

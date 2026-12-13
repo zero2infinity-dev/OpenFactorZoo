@@ -33,7 +33,7 @@ export type FactorDetail = Factor & {
   recent_avg: number | null; // the last 15 years, if the paper is that old
   faded_warning: string | null;
   reliability_note: string;
-  returns: { ready_made: MonthlyReturn[] };
+  returns: { ready_made: MonthlyReturn[]; rebuild?: MonthlyReturn[] };
 };
 
 export async function getFactors(): Promise<FactorList> {

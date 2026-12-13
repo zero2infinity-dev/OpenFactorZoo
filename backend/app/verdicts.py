@@ -1,7 +1,8 @@
 """The spec's verdict and reliability rules. No database, files or network."""
 
+from datetime import date
 from math import sqrt
-from statistics import fmean, stdev
+from statistics import correlation, fmean, stdev
 
 
 def verdict(kept: float, after_avg: float, after_se: float) -> str:
@@ -29,29 +30,64 @@ def sentence(verdict: str, pub_year: int, before_avg: float, after_avg: float) -
     )
 
 
-def reliability(copy_quality: str, rebuild_corr: float | None) -> str:
-    if copy_quality != "1_good" or (rebuild_corr is not None and rebuild_corr < 0.5):
+def compare(ours: dict[str, float], theirs: dict[str, float]) -> dict | None:
+    """How our rebuild compares with the ready-made returns over the months they share."""
+    months = sorted(ours.keys() & theirs.keys())
+    if len(months) < 2:
+        return None
+    our_returns, their_returns = [ours[m] for m in months], [theirs[m] for m in months]
+    gaps = [a - b for a, b in zip(our_returns, their_returns, strict=True)]
+    return {
+        "corr": correlation(our_returns, their_returns),
+        "our_avg": fmean(our_returns),
+        "their_avg": fmean(their_returns),
+        "averages_agree": abs(fmean(gaps)) <= 2 * stdev(gaps) / sqrt(len(gaps)),
+        "first_month": months[0],
+        "last_month": months[-1],
+    }
+
+
+def reliability(copy_quality: str, rebuild: dict | None) -> str:
+    """`rebuild` is what `compare` returns."""
+    if copy_quality != "1_good" or (rebuild and rebuild["corr"] < 0.5):
         return "low"
-    if rebuild_corr is not None and rebuild_corr >= 0.8:
+    if rebuild and rebuild["corr"] >= 0.8 and rebuild["averages_agree"]:
         return "high"
     return "medium"
 
 
-def reliability_note(grade: str, copy_quality: str, rebuild_corr: float | None) -> str:
+def month_name(month: str) -> str:
+    return date.fromisoformat(f"{month}-01").strftime("%B %Y")
+
+
+def rebuild_note(rebuild: dict | None) -> str:
+    if rebuild is None:
+        return "Not rebuilt yet, so we haven't checked these returns against our own."
+    size = (
+        "small enough that it could be chance"
+        if rebuild["averages_agree"]
+        else "that is probably too big to be chance"
+    )
+    return (
+        f"We rebuilt it from free prices for {month_name(rebuild['first_month'])} to "
+        f"{month_name(rebuild['last_month'])}. Our returns have a correlation of "
+        f"{rebuild['corr']:.2f} with theirs, where 1 is a perfect match. Ours averaged "
+        f"{rebuild['our_avg']:.2f}% a month against their {rebuild['their_avg']:.2f}%, a gap "
+        f"{size}. Free prices leave out companies that failed or were delisted, so trust our "
+        "ups and downs more than our average."
+    )
+
+
+def reliability_note(grade: str, copy_quality: str, rebuild: dict | None) -> str:
     copy = (
         "as a good match."
         if copy_quality == "1_good"
         else "below good, so it may not match the original closely."
     )
-    rebuild = (
-        "Not rebuilt yet, so we haven't checked these returns against our own."
-        if rebuild_corr is None
-        else f"Our own rebuild has a correlation of {rebuild_corr:.2f} with their returns."
-    )
     return (
         f"{grade.capitalize()} reliability. Chen and Zimmermann rate their copy of this paper "
-        f"{copy} {rebuild} Returns are before trading costs. We know only the year the paper came "
-        "out, not the month."
+        f"{copy} {rebuild_note(rebuild)} Returns are before trading costs. We know only the year "
+        "the paper came out, not the month."
     )
 
 

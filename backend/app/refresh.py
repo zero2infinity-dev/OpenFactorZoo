@@ -1,19 +1,17 @@
-"""`make refresh`: download the ready-made returns, work out every verdict and store the lot."""
+"""`make refresh`: get the ready-made returns, work out every verdict and rebuild what we can."""
 
 import os
 import sys
 from collections import Counter
-from collections.abc import Callable
 from datetime import UTC, datetime
-from io import BytesIO
-from urllib.parse import quote
-from urllib.request import urlopen
 
 import pandas as pd
 
+from . import rebuild
 from .catalogue import load_catalogue
 from .db import connect, init_db
-from .verdicts import reliability, score
+from .sources import SourceError, fetch
+from .verdicts import compare, reliability, score
 
 # A fixed release, so results only change when we choose to move to a new one.
 RELEASE = "Data-Release-2026.10"
@@ -23,40 +21,52 @@ SOURCE_URL = os.environ.get(
 )
 DOC_FILE = "SignalDoc.csv"
 RETURNS_FILE = "Portfolios/Full Sets OP/PredictorLSretWide.parquet"
-DOC_COLUMNS = ["Acronym", "Authors", "Journal", "Year", "SampleStartYear", "Signal Rep Quality"]
+DOC_COLUMNS = [
+    "Acronym",
+    "Authors",
+    "Journal",
+    "Year",
+    "SampleStartYear",
+    "Signal Rep Quality",
+    # How the paper built its portfolios, for our rebuild
+    "Sign",
+    "LS Quantile",
+    "Portfolio Period",
+    "Start Month",
+]
 
 
-class RefreshError(Exception):
-    pass
+def last_rebuild() -> dict[str, dict[str, float]]:
+    """The rebuilt returns that are already stored, by factor and then by month."""
+    rebuilt: dict[str, dict[str, float]] = {}
+    with connect() as conn:
+        for row in conn.execute("SELECT slug, month, ret_pct FROM returns WHERE source='rebuild'"):
+            rebuilt.setdefault(row["slug"], {})[row["month"]] = row["ret_pct"]
+    return rebuilt
 
 
-def fetch(file: str, parse: Callable[[BytesIO], pd.DataFrame]) -> pd.DataFrame:
-    try:
-        with urlopen(f"{SOURCE_URL}/{quote(file)}", timeout=60) as response:
-            return parse(BytesIO(response.read()))
-    except Exception as e:  # network, HTTP and parsing errors all mean the same thing here
-        raise RefreshError(f"could not read {file}: {e}") from e
-
-
-def refresh() -> None:
-    doc = fetch(DOC_FILE, lambda f: pd.read_csv(f, usecols=DOC_COLUMNS).set_index("Acronym"))
-    wide = fetch(RETURNS_FILE, lambda f: pd.read_parquet(f).set_index("date"))
+def refresh() -> SourceError | None:
+    """Update everything. Returns the error if only the rebuild failed."""
+    doc = fetch(
+        SOURCE_URL, DOC_FILE, lambda f: pd.read_csv(f, usecols=DOC_COLUMNS).set_index("Acronym")
+    )
+    wide = fetch(SOURCE_URL, RETURNS_FILE, lambda f: pd.read_parquet(f).set_index("date"))
     wide.index = pd.to_datetime(wide.index).strftime("%Y-%m")
 
-    factors, returns, results = [], [], []
+    factors, ready_made, results = [], {}, []
     for entry in load_catalogue():
         slug = entry["slug"]
         if slug not in doc.index:
-            raise RefreshError(f"{slug} is missing from {DOC_FILE}")
+            raise SourceError(f"{slug} is missing from {DOC_FILE}")
         if slug not in wide.columns:
-            raise RefreshError(f"{slug} is missing from {RETURNS_FILE}")
+            raise SourceError(f"{slug} is missing from {RETURNS_FILE}")
         paper = doc.loc[slug]
         monthly = wide[slug].dropna().to_dict()
         pub_year, sample_start_year = int(paper["Year"]), int(paper["SampleStartYear"])
         try:
             result = score(monthly, sample_start_year, pub_year)
         except ValueError as e:
-            raise RefreshError(f"{slug}: {e}") from e
+            raise SourceError(f"{slug}: {e}") from e
         factors.append(
             entry
             | {
@@ -67,16 +77,25 @@ def refresh() -> None:
                 "copy_quality": paper["Signal Rep Quality"],
             }
         )
-        returns += [(slug, month, ret) for month, ret in monthly.items()]
-        results.append(
-            result | {"slug": slug, "reliability": reliability(paper["Signal Rep Quality"], None)}
-        )
+        ready_made[slug] = monthly
+        results.append(result | {"slug": slug})
 
-    data_through = max(month for _, month, _ in returns)
+    data_through = max(max(monthly) for monthly in ready_made.values())
     init_db()
+    rebuild_error = None
+    try:
+        rebuilt = rebuild.rebuild_factors(doc, data_through)
+    except SourceError as e:
+        rebuild_error, rebuilt = e, last_rebuild()
+    for factor, result in zip(factors, results, strict=True):
+        slug = factor["slug"]
+        comparison = compare(rebuilt.get(slug, {}), ready_made[slug])
+        result["rebuild_corr"] = comparison and comparison["corr"]
+        result["reliability"] = reliability(factor["copy_quality"], comparison)
+
     with connect() as conn:  # one transaction, so a failure leaves the old results in place
         conn.execute("DELETE FROM factors")
-        conn.execute("DELETE FROM returns WHERE source = 'ready_made'")
+        conn.execute("DELETE FROM returns")
         conn.execute("DELETE FROM results")
         conn.executemany(
             "INSERT INTO factors (slug, name, group_name, summary, caveat, authors, journal, "
@@ -85,15 +104,20 @@ def refresh() -> None:
             ":copy_quality)",
             factors,
         )
-        conn.executemany(
-            "INSERT INTO returns (slug, source, month, ret_pct) VALUES (?, 'ready_made', ?, ?)",
-            returns,
-        )
+        for source, by_factor in (("ready_made", ready_made), ("rebuild", rebuilt)):
+            conn.executemany(
+                "INSERT INTO returns (slug, source, month, ret_pct) VALUES (?, ?, ?, ?)",
+                [
+                    (slug, source, month, ret)
+                    for slug, monthly in by_factor.items()
+                    for month, ret in monthly.items()
+                ],
+            )
         conn.executemany(
             "INSERT INTO results (slug, before_avg, after_avg, after_low, after_high, kept, "
-            "before_months, after_months, verdict, reliability) VALUES (:slug, :before_avg, "
-            ":after_avg, :after_low, :after_high, :kept, :before_months, :after_months, "
-            ":verdict, :reliability)",
+            "before_months, after_months, verdict, reliability, rebuild_corr) VALUES (:slug, "
+            ":before_avg, :after_avg, :after_low, :after_high, :kept, :before_months, "
+            ":after_months, :verdict, :reliability, :rebuild_corr)",
             results,
         )
         conn.execute(
@@ -104,13 +128,19 @@ def refresh() -> None:
     counts = Counter(r["verdict"] for r in results)
     summary = ", ".join(f"{counts[v]} {v}" for v in ("alive", "weakened", "unclear", "dead"))
     print(f"{len(results)} factors updated, data to {data_through}: {summary}.")
+    return rebuild_error
 
 
 def main() -> None:
     try:
-        refresh()
-    except RefreshError as e:
+        rebuild_error = refresh()
+    except SourceError as e:
         sys.exit(f"Refresh failed, so the previous results are unchanged: {e}")
+    if rebuild_error:
+        sys.exit(
+            f"The new results are saved, but our own rebuild failed: {rebuild_error}. "
+            "Any earlier rebuild is kept."
+        )
 
 
 if __name__ == "__main__":

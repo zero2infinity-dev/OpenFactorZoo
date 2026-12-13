@@ -19,7 +19,9 @@ def test_ac10_no_factor_is_found_before_the_first_refresh(client):
 
 
 def test_ac11_returns_are_the_months_the_verdict_uses(filled):
-    returns = filled.get("/api/factors/BMdec").json()["returns"]
+    f = filled.get("/api/factors/BMdec").json()
+    assert f["rebuild"] is None
+    returns = f["returns"]
     assert list(returns) == ["ready_made"]
     months = returns["ready_made"]
     # The sample starts in 1990. Earlier months hold 99% returns that would swamp the chart.
@@ -82,3 +84,18 @@ def test_ac40_detail_has_the_last_15_years_and_the_warning(filled):
     too_new = filled.get("/api/factors/BMdec").json()
     assert too_new["recent_avg"] is None
     assert too_new["faded_warning"] is None
+
+
+@pytest.mark.parametrize(
+    ("slug", "corr", "gap", "grade"),
+    [("Mom6m", 1, 0, "high"), ("Mom12m", 1, 0.25, "medium"), ("STreversal", -1, None, "low")],
+)
+def test_ac21_detail_has_our_rebuild_and_how_it_compares(filled, slug, corr, gap, grade):
+    f = filled.get(f"/api/factors/{slug}").json()
+    ours = f["returns"]["rebuild"]
+    assert (ours[0]["month"], ours[-1]["month"], len(ours)) == ("2005-01", "2010-12", 72)
+    assert f["rebuild"]["corr"] == pytest.approx(corr)
+    if gap is not None:
+        assert f["rebuild"]["our_avg"] - f["rebuild"]["their_avg"] == pytest.approx(gap)
+    assert f["reliability"] == grade
+    assert "Not rebuilt yet" not in f["reliability_note"]

@@ -35,6 +35,10 @@ test("AC-17 method page states the rules, the picks and their limits", async ({ 
     // Grades
     "below 0.5",
     "0.8 or more",
+    "the two averages are close enough",
+    // What our rebuild can't show
+    "failed or were delisted",
+    "300%",
     // Luck
     "1 in 50",
     // How the 50 were picked, and which way that leans

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from .db import connect
-from .verdicts import faded_warning, recent_average, reliability_note, sentence
+from .verdicts import compare, faded_warning, recent_average, reliability_note, sentence
 
 router = APIRouter(prefix="/api/factors")
 
@@ -53,7 +53,7 @@ def get_factor(slug: str) -> dict:
             SELECT f.slug, f.name, f.group_name AS "group", f.summary, f.caveat, f.authors,
                    f.journal, f.pub_year, f.sample_start_year, f.copy_quality, r.before_avg,
                    r.after_avg, r.after_low, r.after_high, r.kept, r.before_months, r.after_months,
-                   r.verdict, r.reliability, r.rebuild_corr
+                   r.verdict, r.reliability
             FROM factors f JOIN results r USING (slug)
             WHERE f.slug = ?
             """,
@@ -70,9 +70,11 @@ def get_factor(slug: str) -> dict:
     returns: dict[str, list[dict]] = {}
     for m in months:
         returns.setdefault(m["source"], []).append({"month": m["month"], "ret_pct": m["ret_pct"]})
-    recent_avg = recent_average(
-        {m["month"]: m["ret_pct"] for m in returns["ready_made"]}, row["pub_year"]
-    )
+    by_month = {
+        source: {m["month"]: m["ret_pct"] for m in monthly} for source, monthly in returns.items()
+    }
+    recent_avg = recent_average(by_month["ready_made"], row["pub_year"])
+    rebuild = compare(by_month.get("rebuild", {}), by_month["ready_made"])
     return dict(row) | {
         "journal": JOURNALS.get(row["journal"], row["journal"]),
         "verdict_sentence": sentence(
@@ -80,8 +82,7 @@ def get_factor(slug: str) -> dict:
         ),
         "recent_avg": recent_avg,
         "faded_warning": faded_warning(row["verdict"], row["before_avg"], recent_avg),
-        "reliability_note": reliability_note(
-            row["reliability"], row["copy_quality"], row["rebuild_corr"]
-        ),
+        "reliability_note": reliability_note(row["reliability"], row["copy_quality"], rebuild),
+        "rebuild": rebuild,
         "returns": returns,
     }
