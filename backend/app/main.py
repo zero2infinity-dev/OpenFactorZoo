@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import connect, init_db
+from .routes_factors import router as factors_router
 
 
 @asynccontextmanager
@@ -14,7 +15,8 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="app", lifespan=lifespan)
+app = FastAPI(title="OpenFactorZoo", lifespan=lifespan)
+app.include_router(factors_router)
 
 
 @app.get("/api/health")

@@ -4,7 +4,7 @@ One task = one vertical slice (API + UI + tests) that can merge on its own. Orde
 
 | ID | Slice | Covers | Status |
 | --- | --- | --- | --- |
-| T1 | Verdicts on a scoreboard: catalogue, `make refresh` for the ready-made returns, verdict rule, list API, basic table, empty state | AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-14 | todo |
+| T1 | Verdicts on a scoreboard: catalogue, `make refresh` for the ready-made returns, verdict rule, list API, basic table, empty state | AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-14 | done |
 | T2 | Factor page: detail API, chart with the publication line, numbers, verdict sentence, paper | AC-10, AC-11, AC-12, AC-13 | todo |
 | T3 | Trust and browsing: reliability notes, caveats, method page, credit footer, sorting, filtering, phone layout | AC-8, AC-9, AC-15, AC-16, AC-17, AC-18 | todo |
 | T4 | Rebuild the five price-only factors, with the second chart line and correlation | AC-19, AC-20, AC-21, AC-22, AC-23 | todo |

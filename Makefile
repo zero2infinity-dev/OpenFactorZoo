@@ -1,11 +1,14 @@
-.PHONY: setup dev fmt lint test build smoke smoke-debug ac-check verify
+.PHONY: setup dev refresh fmt lint test build smoke smoke-debug ac-check verify
 setup:
-	cd backend && uv sync
+	cd backend && uv sync --group refresh
 	cd frontend && npm install
 
 dev: ## API on :8000, UI on :5173
 	cd backend && uv run uvicorn app.main:app --reload --port 8000 & \
 	cd frontend && npm run dev
+
+refresh: ## download the ready-made returns and work out every verdict
+	cd backend && uv run --group refresh python -m app.refresh
 
 fmt:
 	cd backend && uv run ruff format . && uv run ruff check --fix .

@@ -1,19 +1,11 @@
-import { useEffect, useState } from "react";
+import Scoreboard from "./Scoreboard";
 
 export default function App() {
-  const [status, setStatus] = useState("checking");
-
-  useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((d) => setStatus(d.status))
-      .catch(() => setStatus("down"));
-  }, []);
-
   return (
     <main>
-      <h1>App</h1>
-      <p data-testid="health">API: {status}</p>
+      <h1>OpenFactorZoo</h1>
+      <p>Do famous stock-picking factors still work after their papers were published?</p>
+      <Scoreboard />
     </main>
   );
 }

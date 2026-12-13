@@ -5,6 +5,45 @@ from contextlib import contextmanager
 
 SCHEMA = """
 -- Add tables here. Keep it idempotent (IF NOT EXISTS).
+CREATE TABLE IF NOT EXISTS factors (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    group_name TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    caveat TEXT,
+    authors TEXT NOT NULL,
+    journal TEXT NOT NULL,
+    pub_year INTEGER NOT NULL,
+    sample_start_year INTEGER NOT NULL,
+    copy_quality TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS returns (
+    slug TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('ready_made', 'rebuild')),
+    month TEXT NOT NULL,
+    ret_pct REAL NOT NULL,
+    PRIMARY KEY (slug, source, month)
+);
+CREATE TABLE IF NOT EXISTS results (
+    slug TEXT PRIMARY KEY,
+    before_avg REAL NOT NULL,
+    after_avg REAL NOT NULL,
+    after_low REAL NOT NULL,
+    after_high REAL NOT NULL,
+    kept REAL NOT NULL,
+    before_months INTEGER NOT NULL,
+    after_months INTEGER NOT NULL,
+    verdict TEXT NOT NULL,
+    reliability TEXT NOT NULL,
+    rebuild_corr REAL,
+    missing_pct REAL
+);
+CREATE TABLE IF NOT EXISTS refreshes (
+    id INTEGER PRIMARY KEY,
+    finished_at TEXT NOT NULL,
+    data_release TEXT NOT NULL,
+    data_through TEXT NOT NULL
+);
 """
 
 
