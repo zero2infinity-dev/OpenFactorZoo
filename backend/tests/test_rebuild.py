@@ -1,3 +1,5 @@
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -5,7 +7,14 @@ import pytest
 from app import rebuild
 from app.sources import SourceError
 
-QUARTERLY = {"Sign": 1.0, "LS Quantile": 0.1, "Portfolio Period": 3.0, "Start Month": 6.0}
+QUARTERLY = {
+    "Sign": 1.0,
+    "Stock Weight": "EW",
+    "LS Quantile": 0.1,
+    "Portfolio Period": 3.0,
+    "Start Month": 6.0,
+    "Filter": None,
+}
 PAPERS = {
     "Mom12m": QUARTERLY,
     "Mom6m": QUARTERLY,
@@ -29,9 +38,12 @@ def prices(moves: dict[str, dict[str, float]], start="2011-12", end="2013-06") -
     return frame
 
 
+def market(frame: pd.DataFrame) -> rebuild.Market:
+    return rebuild.Market(rebuild.Prices(adjusted=frame, close=frame, splits={}))
+
+
 def rebuilt(slug: str, frame: pd.DataFrame) -> pd.Series:
-    returns = rebuild.monthly_returns(frame)
-    series = rebuild.factor_returns(slug, returns, PAPERS[slug])
+    series = rebuild.factor_returns(slug, market(frame), PAPERS[slug])
     series.index = series.index.astype(str)
     return series
 
@@ -99,7 +111,7 @@ def test_ac19_prices_during_a_month_never_change_what_is_held_in_it(slug, month)
     changed[during] *= rng.uniform(0.2, 5, (during.sum(), 40))
 
     def held(f):
-        return rebuild.holdings(slug, rebuild.monthly_returns(f), PAPERS[slug])
+        return rebuild.holdings(slug, market(f), PAPERS[slug])
 
     before, after = held(frame), held(changed)
     pd.testing.assert_frame_equal(before.loc[:month], after.loc[:month])
@@ -139,11 +151,14 @@ def test_rebuild_covers_the_agreed_months(monkeypatch):
     months = pd.period_range("2012-01", "2013-06", freq="M").astype(str)
     frame = prices({"S0": dict.fromkeys(months, 10), "S1": dict.fromkeys(months, -10)})
     monkeypatch.setattr(rebuild, "listed_stocks", lambda: list(frame.columns))
-    monkeypatch.setattr(rebuild, "download_prices", lambda tickers: frame)
+    monkeypatch.setattr(
+        rebuild, "download_prices", lambda tickers: rebuild.Prices(frame, frame, {})
+    )
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
     doc = pd.DataFrame(PAPERS).T
     result = rebuild.rebuild_factors(doc, last_month="2013-04")
-    assert set(result) == {"Mom12m", "Mom6m", "STreversal"}
-    for returns in result.values():
+    assert set(result.returns) == {"Mom12m", "Mom6m", "STreversal"}
+    for returns in result.returns.values():
         assert list(returns) == ["2013-01", "2013-02", "2013-03", "2013-04"]
 
 
@@ -191,8 +206,10 @@ def fake_yahoo(missing: int):
     def download(tickers, **_):
         days = pd.bdate_range("2013-01-01", periods=3)
         close = pd.DataFrame(1.0, index=days, columns=tickers)
+        splits = close * 0
+        splits.loc["2013-01-02", tickers[-1]] = 2
         close[[t for t in tickers if int(t[1:]) < missing]] = np.nan
-        return pd.concat({"Close": close}, axis=1)
+        return pd.concat({"Adj Close": close * 0.9, "Close": close, "Stock Splits": splits}, axis=1)
 
     return download
 
@@ -200,7 +217,12 @@ def fake_yahoo(missing: int):
 def test_ac23_prices_count_as_failed_below_90_percent(monkeypatch):
     tickers = [f"S{i}" for i in range(500)]
     monkeypatch.setattr(rebuild.yf, "download", fake_yahoo(missing=50))
-    assert rebuild.download_prices(tickers).shape == (3, 450)
+    prices = rebuild.download_prices(tickers)
+    assert prices.close.shape == prices.adjusted.shape == (3, 450)
+    assert prices.close.iloc[0, 0] == 1 and prices.adjusted.iloc[0, 0] == 0.9
+    assert prices.splits.keys() == set(prices.close.columns)
+    assert prices.splits["S499"] == [(date(2013, 1, 2), 2)]
+    assert prices.splits["S450"] == []
     monkeypatch.setattr(rebuild.yf, "download", fake_yahoo(missing=51))
     with pytest.raises(SourceError, match="449 of 500"):
         rebuild.download_prices(tickers)

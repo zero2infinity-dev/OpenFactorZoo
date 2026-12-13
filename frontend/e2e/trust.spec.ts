@@ -38,6 +38,8 @@ test("AC-17 method page states the rules, the picks and their limits", async ({ 
     "the two averages are close enough",
     // What our rebuild can't show
     "failed or were delisted",
+    "$75 million",
+    "the day after it was filed",
     "300%",
     // Luck
     "1 in 50",

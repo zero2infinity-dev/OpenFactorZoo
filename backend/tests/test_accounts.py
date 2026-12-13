@@ -1,0 +1,340 @@
+import os
+import time
+from datetime import date
+
+import pytest
+
+from app import accounts
+from app.sources import SourceError
+from tests.fixtures.made_up_sec import FACTS_FILE, TICKERS_FILE, company_facts, filing, write_sec
+
+
+def day(text: str) -> date:
+    return date.fromisoformat(text)
+
+
+def known_on(filings: list[list[dict]], *days: str, splits=()) -> list[dict]:
+    facts = accounts.read_facts(company_facts(1, filings))
+    return accounts.figures_on(facts, [day(d) for d in days], splits)
+
+
+def report(year: int, filed: str, form="10-K", **balances) -> list[dict]:
+    """A yearly report with this year's balances. Each can be a pair: last year's, this year's."""
+    facts = []
+    for tag, value in balances.items():
+        before, now = value if isinstance(value, tuple) else (None, value)
+        facts.append((tag, f"{year}-12-31", now))
+        if before is not None:
+            facts.append((tag, f"{year - 1}-12-31", before))
+    return filing(form, filed, *facts)
+
+
+def income(start: str, end: str, value: float, tag="NetIncomeLoss") -> tuple:
+    return (tag, start, end, value)
+
+
+def test_ac24_a_figure_counts_only_from_the_day_after_it_was_filed():
+    filings = [
+        report(2011, "2012-02-20", Assets=(100, 110)),
+        report(2012, "2013-02-20", Assets=(110, 132)),
+    ]
+    before, on, after = known_on(filings, "2013-02-19", "2013-02-20", "2013-02-21")
+    assert before["asset_growth"] == on["asset_growth"] == pytest.approx(0.10)
+    assert after["asset_growth"] == pytest.approx(0.20)
+
+
+def test_ac24_earlier_days_keep_the_figure_that_was_filed_first():
+    filings = [
+        report(2012, "2013-02-20", Assets=(100, 120)),
+        report(2012, "2013-09-10", form="10-K/A", Assets=(100, 150)),
+    ]
+    original, restated = known_on(filings, "2013-06-28", "2013-09-30")
+    assert original["asset_growth"] == pytest.approx(0.20)
+    assert restated["asset_growth"] == pytest.approx(0.50)
+
+
+def test_ac24_the_order_of_the_file_does_not_matter():
+    first = report(2012, "2013-02-20", Assets=(100, 120))
+    restated = report(2012, "2013-09-10", form="10-K/A", Assets=(100, 150))
+    dates = ("2013-06-28", "2013-09-30")
+    assert known_on([first, restated], *dates) == known_on([restated, first], *dates)
+
+
+def test_old_accounts_count_as_missing():
+    yearly = [report(2011, "2012-02-20", Assets=(100, 110))]
+    fresh, old = known_on(yearly, "2013-06-28", "2013-07-31")  # 18 months after December 2011
+    assert fresh["asset_growth"] == pytest.approx(0.10)
+    assert old.get("asset_growth") is None
+
+    quarterly = filing(
+        "10-Q",
+        "2013-05-05",
+        ("Assets", "2012-12-31", 100),
+        ("Assets", "2013-03-31", 100),
+        income("2013-01-01", "2013-03-31", 4),
+    )
+    fresh, old = known_on([quarterly], "2013-09-30", "2013-10-31")  # 6 months after March
+    assert fresh["roaq"] == pytest.approx(0.04)
+    assert old.get("roaq") is None
+
+
+def test_fourth_quarter_income_is_the_year_minus_the_first_three_quarters():
+    filings = [
+        filing(
+            "10-Q",
+            "2012-11-05",
+            ("Assets", "2012-09-30", 200),
+            income("2012-07-01", "2012-09-30", 9),
+            income("2012-01-01", "2012-09-30", 30),
+        ),
+        filing(
+            "10-K",
+            "2013-02-20",
+            ("Assets", "2012-12-31", 400),
+            income("2012-01-01", "2012-12-31", 50),
+        ),
+    ]
+    (figures,) = known_on(filings, "2013-02-28")
+    assert figures["roaq"] == pytest.approx((50 - 30) / 200)
+
+
+def test_accruals_by_hand():
+    filings = [
+        report(
+            2012,
+            "2013-02-20",
+            Assets=(900, 1100),
+            AssetsCurrent=(300, 380),
+            CashAndCashEquivalentsAtCarryingValue=(40, 50),
+            ShortTermInvestments=(10, 20),
+            LiabilitiesCurrent=(150, 190),
+            ShortTermBorrowings=(20, 25),
+            LongTermDebtCurrent=(5, 10),
+            AccruedIncomeTaxesCurrent=(4, 7),
+        )
+        + filing(
+            "10-K",
+            "2013-02-20",
+            ("DepreciationDepletionAndAmortization", "2012-01-01", "2012-12-31", 15),
+        )
+    ]
+    (figures,) = known_on(filings, "2013-06-28")
+    # Current assets rose 80, of which cash and short-term investments were 20.
+    # Current liabilities rose 40, of which debt was 10 and tax 3. Average assets were 1,000.
+    assert figures["accruals"] == pytest.approx(((80 - 20) - (40 - 10 - 3) - 15) / 1000)
+
+
+def test_accruals_need_current_assets_in_both_years_or_neither():
+    both = {"Assets": (1000, 1000), "CashAndCashEquivalentsAtCarryingValue": (50, 70)}
+    (bank,) = known_on([report(2012, "2013-02-20", **both)], "2013-06-28")
+    assert bank["accruals"] == pytest.approx(-0.02)
+    (gap,) = known_on([report(2012, "2013-02-20", **both, AssetsCurrent=300)], "2013-06-28")
+    assert gap.get("accruals") is None
+
+
+@pytest.mark.parametrize(
+    ("balances", "expected"),
+    [
+        ({"StockholdersEquity": 500}, 500),
+        (
+            {
+                "StockholdersEquity": 500,
+                "DeferredIncomeTaxLiabilitiesNet": 30,
+                "PreferredStockValue": 100,
+            },
+            430,
+        ),
+        (
+            {
+                "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": 520,
+                "MinorityInterest": 20,
+            },
+            500,
+        ),
+        ({"Liabilities": 600}, 400),
+        ({}, None),
+    ],
+)
+def test_book_equity_uses_the_best_figure_there_is(balances, expected):
+    (figures,) = known_on([report(2012, "2013-02-20", Assets=1000, **balances)], "2013-06-28")
+    assert figures.get("book_equity") == expected
+
+
+YEAR_2012 = ("2012-01-01", "2012-12-31")
+
+
+@pytest.mark.parametrize(
+    ("flows", "sales", "gross"),
+    [
+        ({"Revenues": 800, "CostOfRevenue": 500}, 800, 0.3),
+        ({"SalesRevenueNet": 800, "GrossProfit": 250}, 800, 0.25),
+        # Contracts with customers are only part of this company's revenue.
+        ({"Revenues": 800, "RevenueFromContractWithCustomerExcludingAssessedTax": 700}, 800, None),
+        ({"InterestAndDividendIncomeOperating": 90, "NoninterestIncome": 10}, 100, None),
+        ({}, None, None),
+    ],
+)
+def test_sales_and_gross_profit_use_the_best_figures_there_are(flows, sales, gross):
+    facts = [(tag, *YEAR_2012, value) for tag, value in flows.items()]
+    filings = [filing("10-K", "2013-02-20", ("Assets", "2012-12-31", 1000), *facts)]
+    (figures,) = known_on(filings, "2013-06-28")
+    assert figures.get("sales") == sales
+    assert figures.get("gross_profitability") == (gross and pytest.approx(gross))
+
+
+COVER, BALANCE, AVERAGE = accounts.SHARES
+
+
+def test_shares_use_the_newest_count_and_prefer_the_cover_page():
+    filings = [
+        filing(
+            "10-Q",
+            "2013-05-05",
+            (COVER, "2013-04-30", 1000),
+            (BALANCE, "2013-03-31", 990),
+            (AVERAGE, "2013-01-01", "2013-03-31", 980),
+        ),
+        # With two classes of shares the cover page has no total, so the average is all there is.
+        filing("10-Q", "2013-08-05", (AVERAGE, "2013-04-01", "2013-06-30", 1100)),
+    ]
+    first, second = known_on(filings, "2013-06-28", "2013-08-30")
+    assert (first["shares"], second["shares"]) == (1000, 1100)
+
+
+def test_share_counts_are_adjusted_for_later_splits():
+    filings = [
+        filing("10-Q", "2013-05-05", (COVER, "2013-04-30", 1000)),
+        filing("10-Q", "2013-08-05", (COVER, "2013-07-31", 2000)),
+    ]
+    splits = [(day("2013-06-10"), 2.0)]
+    first, second = known_on(filings, "2013-05-31", "2013-08-30", splits=splits)
+    assert first["shares"] == second["shares"] == 2000
+
+
+def test_share_growth_runs_from_18_to_6_months_ago_and_ignores_splits():
+    counts = [("2012-01-31", 1000), ("2012-07-31", 1050), ("2013-01-31", 2200), ("2013-06-15", 9)]
+    filings = [filing("10-Q", end, (COVER, end, value)) for end, value in counts]
+    # The 2-for-1 split in October 2012 is why 1,050 shares became 2,200.
+    (figures,) = known_on(filings, "2013-07-31", splits=[(day("2012-10-01"), 2.0)])
+    assert figures["share_growth"] == pytest.approx(2200 / 2000 - 1)
+
+
+def test_share_growth_never_mixes_two_kinds_of_count():
+    filings = [
+        filing("10-K", "2012-02-01", (AVERAGE, "2011-01-01", "2011-12-31", 900)),
+        filing("10-K", "2013-02-01", (COVER, "2013-01-31", 1000)),
+    ]
+    (figures,) = known_on(filings, "2013-07-31")
+    assert figures.get("share_growth") is None
+
+
+@pytest.fixture
+def sec(tmp_path, monkeypatch):
+    """A folder that stands in for the SEC's website."""
+    folder = tmp_path / "sec"
+    folder.mkdir()
+    monkeypatch.setattr(accounts, "SEC_URL", folder.as_uri())
+    monkeypatch.setenv("SEC_USER_AGENT", "Made-up tests test@example.com")
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "db" / "test.db"))
+    return folder
+
+
+def read(*tickers: str) -> accounts.Accounts:
+    return accounts.read_accounts([day("2013-06-28")], {t: [] for t in tickers})
+
+
+def test_ac26_missing_companies_are_large_ones_without_prices(sec):
+    def with_float(*floats):
+        return [
+            filing(form, f"{year + 1}-02-20", ("EntityPublicFloat", f"{year}-06-30", value))
+            for form, year, value in floats
+        ]
+
+    million = 1e6
+    write_sec(
+        sec,
+        {
+            "PRICED": with_float(("10-K", 2012, 75 * million)),
+            "NOPRICE": with_float(("10-K", 2012, 80 * million)),
+            "SMALL": with_float(("10-K", 2012, 74 * million)),
+        },
+        unlisted=[
+            # Large once, then small. It still counts.
+            with_float(("10-K", 2013, 900 * million), ("10-K", 2014, 1 * million)),
+            with_float(("10-K", 2011, 900 * million)),  # too long ago
+            with_float(("10-K", 2012, 10 * million)),  # never large
+            with_float(("S-1", 2015, 900 * million)),  # not an annual report
+            with_float(("10-K/A", 2020, 300 * million)),
+        ],
+    )
+    # Four were large: PRICED, NOPRICE and two of the unlisted ones. We have prices for one.
+    assert read("PRICED", "SMALL").missing_pct == pytest.approx(75)
+
+
+def test_non_financial_companies_come_from_the_latest_industry_codes(sec):
+    assets = [report(2012, "2013-02-20", Assets=1000)]
+    codes = {"FIRST": 6000, "BANK": 6021, "REIT": 6798, "LAST": 5990, "NEXT": 7000}
+    write_sec(sec, dict.fromkeys(["MAKER", *codes], assets), industries=codes)
+    assert read("MAKER", *codes, "UNKNOWN").non_financial == {"MAKER", "LAST", "NEXT"}
+
+
+def test_two_share_classes_have_the_same_accounts(sec):
+    write_sec(sec, {"ONE-A": [report(2012, "2013-02-20", Assets=(100, 120))]})
+    tickers = (
+        '{"0": {"cik_str": 1000, "ticker": "ONE-A"}, "1": {"cik_str": 1000, "ticker": "ONE-B"}}'
+    )
+    (sec / TICKERS_FILE).write_text(tickers)
+    result = read("ONE-A", "ONE-B")
+    assert result.figures["asset_growth"].iloc[0].tolist() == pytest.approx([0.2, 0.2])
+    assert result.classes == {"ONE-A": 2, "ONE-B": 2}
+
+
+def test_ac27_without_a_contact_the_sec_is_never_contacted(sec, monkeypatch):
+    contacted = []
+    monkeypatch.setattr(accounts, "urlopen", lambda *a, **k: contacted.append(a))
+    for value in (None, "", "  "):
+        monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+        if value is not None:
+            monkeypatch.setenv("SEC_USER_AGENT", value)
+        with pytest.raises(SourceError, match="SEC_USER_AGENT.*email"):
+            read("A")
+    assert contacted == []
+
+
+def test_ac27_every_request_carries_the_contact(sec, monkeypatch):
+    write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=1000)]})
+    contacts = []
+    real = accounts.urlopen
+
+    def spy(request, **options):
+        contacts.append(request.get_header("User-agent"))
+        return real(request, **options)
+
+    monkeypatch.setattr(accounts, "urlopen", spy)
+    read("A")
+    assert contacts == ["Made-up tests test@example.com"] * 4
+
+
+def test_our_copy_is_used_for_seven_days(sec, tmp_path):
+    def growth():
+        return read("A").figures["asset_growth"].loc[day("2013-06-28"), "A"]
+
+    write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=(100, 110))]})
+    assert growth() == pytest.approx(0.10)
+    write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=(100, 120))]})
+    assert growth() == pytest.approx(0.10)
+    for file in (tmp_path / "db" / "sec").iterdir():
+        os.utime(file, (time.time() - 8 * 86400,) * 2)
+    assert growth() == pytest.approx(0.20)
+
+
+@pytest.mark.parametrize("content", [None, b"<html>Busy</html>"])
+def test_a_bad_download_is_named_and_not_kept(sec, tmp_path, content):
+    write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=1000)]})
+    (sec / FACTS_FILE).unlink()
+    if content:
+        (sec / FACTS_FILE).write_bytes(content)
+    with pytest.raises(SourceError, match="companyfacts.zip"):
+        read("A")
+    write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=1000)]})
+    assert "A" in read("A").figures["book_equity"]

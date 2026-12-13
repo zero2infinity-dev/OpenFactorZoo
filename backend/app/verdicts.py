@@ -60,7 +60,7 @@ def month_name(month: str) -> str:
     return date.fromisoformat(f"{month}-01").strftime("%B %Y")
 
 
-def rebuild_note(rebuild: dict | None) -> str:
+def rebuild_note(rebuild: dict | None, missing_pct: float | None) -> str:
     if rebuild is None:
         return "Not rebuilt yet, so we haven't checked these returns against our own."
     size = (
@@ -68,17 +68,26 @@ def rebuild_note(rebuild: dict | None) -> str:
         if rebuild["averages_agree"]
         else "that is probably too big to be chance"
     )
+    data = "free prices" if missing_pct is None else "free prices and SEC filings"
+    missing = (
+        ""
+        if missing_pct is None
+        else f" We have no prices for {missing_pct:.0f}% of the companies that have had at least "
+        "$75 million of shares in public hands since 2012."
+    )
     return (
-        f"We rebuilt it from free prices for {month_name(rebuild['first_month'])} to "
+        f"We rebuilt it from {data} for {month_name(rebuild['first_month'])} to "
         f"{month_name(rebuild['last_month'])}. Our returns have a correlation of "
         f"{rebuild['corr']:.2f} with theirs, where 1 is a perfect match. Ours averaged "
         f"{rebuild['our_avg']:.2f}% a month against their {rebuild['their_avg']:.2f}%, a gap "
         f"{size}. Free prices leave out companies that failed or were delisted, so trust our "
-        "ups and downs more than our average."
+        f"ups and downs more than our average.{missing}"
     )
 
 
-def reliability_note(grade: str, copy_quality: str, rebuild: dict | None) -> str:
+def reliability_note(
+    grade: str, copy_quality: str, rebuild: dict | None, missing_pct: float | None = None
+) -> str:
     copy = (
         "as a good match."
         if copy_quality == "1_good"
@@ -86,8 +95,8 @@ def reliability_note(grade: str, copy_quality: str, rebuild: dict | None) -> str
     )
     return (
         f"{grade.capitalize()} reliability. Chen and Zimmermann rate their copy of this paper "
-        f"{copy} {rebuild_note(rebuild)} Returns are before trading costs. We know only the year "
-        "the paper came out, not the month."
+        f"{copy} {rebuild_note(rebuild, missing_pct)} Returns are before trading costs. We know "
+        "only the year the paper came out, not the month."
     )
 
 

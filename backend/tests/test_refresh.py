@@ -7,7 +7,13 @@ import pytest
 from app import rebuild, refresh
 from app.db import connect
 from app.sources import SourceError
-from tests.fixtures.made_up_source import AFTER, DOC_FILE, RETURNS_FILE, rebuild_factors
+from tests.fixtures.made_up_source import (
+    AFTER,
+    DOC_FILE,
+    MISSING_PCT,
+    RETURNS_FILE,
+    rebuild_factors,
+)
 
 
 def stored() -> dict[str, list[tuple]]:
@@ -106,7 +112,7 @@ def verdicts() -> list[tuple]:
 
 
 def test_ac22_a_rebuild_never_changes_a_verdict(client, source, monkeypatch):
-    monkeypatch.setattr(rebuild, "rebuild_factors", lambda *_: {})
+    monkeypatch.setattr(rebuild, "rebuild_factors", lambda *_: rebuild.Rebuild())
     refresh.main()
     without = verdicts()
 
@@ -115,8 +121,10 @@ def test_ac22_a_rebuild_never_changes_a_verdict(client, source, monkeypatch):
     assert verdicts() == without
 
     def opposite(doc, last_month):
-        months = rebuild_factors(doc, last_month)["Mom6m"]
-        return {slug: {m: -9 * r for m, r in months.items()} for slug in ("BMdec", "Mom6m")}
+        months = rebuild_factors(doc, last_month).returns["Mom6m"]
+        return rebuild.Rebuild(
+            {slug: {m: -9 * r for m, r in months.items()} for slug in ("BMdec", "Mom6m")}
+        )
 
     monkeypatch.setattr(rebuild, "rebuild_factors", opposite)
     refresh.main()
@@ -143,7 +151,7 @@ def test_ac23_a_failed_rebuild_keeps_the_last_one_and_saves_the_rest(client, sou
     wide.to_parquet(path)
 
     def failed(*_):
-        raise SourceError("could not get prices from Yahoo: Too many requests")
+        return rebuild.Rebuild(error=SourceError("no prices from Yahoo: Too many requests"))
 
     monkeypatch.setattr(rebuild, "rebuild_factors", failed)
     with pytest.raises(SystemExit) as stopped:
@@ -155,9 +163,31 @@ def test_ac23_a_failed_rebuild_keeps_the_last_one_and_saves_the_rest(client, sou
     assert client.get("/api/factors/Mom6m").json()["reliability"] == "high"
 
 
+def test_ac27_a_failed_accounts_rebuild_keeps_its_last_one_and_updates_the_others(
+    client, source, monkeypatch
+):
+    refresh.main()
+    size = client.get("/api/factors/Size").json()
+
+    def prices_only(doc, last_month):
+        months = rebuild_factors(doc, last_month).returns["Mom6m"]
+        return rebuild.Rebuild(
+            {"Mom6m": {m: -r for m, r in months.items()}},
+            error=SourceError("set SEC_USER_AGENT to a name and contact email"),
+        )
+
+    monkeypatch.setattr(rebuild, "rebuild_factors", prices_only)
+    with pytest.raises(SystemExit) as stopped:
+        refresh.main()
+    assert "set SEC_USER_AGENT" in str(stopped.value)
+    assert client.get("/api/factors/Size").json() == size
+    assert size["missing_pct"] == MISSING_PCT
+    assert client.get("/api/factors/Mom6m").json()["rebuild"]["corr"] == pytest.approx(-1)
+
+
 def test_ac23_the_scoreboard_works_if_the_first_rebuild_fails(client, source, monkeypatch):
     def failed(*_):
-        raise SourceError("no prices")
+        return rebuild.Rebuild(error=SourceError("no prices"))
 
     monkeypatch.setattr(rebuild, "rebuild_factors", failed)
     with pytest.raises(SystemExit):

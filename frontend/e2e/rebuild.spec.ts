@@ -62,3 +62,12 @@ test("AC-21 a factor we haven't rebuilt says so and has one line", async ({ page
   await expect(page.locator("path.rebuild")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Lines on the chart" })).toHaveCount(0);
 });
+
+test("AC-26 a factor that uses accounts shows how many companies are missing", async ({ page }) => {
+  await page.goto("/factor/Size");
+  await expect(page.getByText("reliability.")).toContainText(
+    "We have no prices for 45% of the companies",
+  );
+  await page.goto("/factor/Mom12m");
+  await expect(page.getByText("Medium reliability.")).not.toContainText("We have no prices for");
+});

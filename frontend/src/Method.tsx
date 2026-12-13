@@ -78,9 +78,14 @@ export default function Method() {
 
       <h2>What our rebuild can't show</h2>
       <p>
-        It covers stocks listed today, with prices from Yahoo Finance, from January 2013. Companies
-        that failed or were delisted are missing, so our average returns aren't reliable. That is
-        why the rebuild never decides a verdict.
+        It covers stocks listed today, from January 2013, with prices from Yahoo Finance and
+        accounts from SEC filings. Companies that failed or were delisted are missing, so our
+        average returns aren't reliable. That is why the rebuild never decides a verdict.
+      </p>
+      <p>
+        For factors that use accounts, the factor's page says how many companies are missing. It
+        counts those whose annual report gave at least $75 million of shares in public hands in any
+        year since 2012. A figure from the accounts counts only from the day after it was filed.
       </p>
       <p>
         Some of Yahoo's prices are plainly wrong, so we count any monthly gain above 300% as 300%.

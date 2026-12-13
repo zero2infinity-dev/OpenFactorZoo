@@ -34,8 +34,14 @@ OLDER = {"IndMom": 0.30, "MaxRet": None}
 
 # Our rebuild runs from January 2005 here. For the first factor it matches the ready-made returns
 # exactly. For the next it has the same ups and downs but a higher average. For the last it moves
-# the opposite way.
-REBUILD = {"Mom6m": lambda r: r, "Mom12m": lambda r: r + 0.25, "STreversal": lambda r: -r}
+# the opposite way. Size stands in for the factors that use company accounts.
+REBUILD = {
+    "Mom6m": lambda r: r,
+    "Mom12m": lambda r: r + 0.25,
+    "STreversal": lambda r: -r,
+    "Size": lambda r: r,
+}
+MISSING_PCT = 45.4
 
 SLUGS = [f["slug"] for f in load_catalogue()]
 DAYS = pd.date_range("1987-01-01", "2010-12-31", freq="BME")
@@ -77,9 +83,11 @@ def write_source(folder: Path) -> None:
             "Journal": "JF",
             "SampleStartYear": 1990.0,
             "Sign": 1.0,
+            "Stock Weight": "EW",
             "LS Quantile": 0.1,
             "Portfolio Period": 1.0,
             "Start Month": 6.0,
+            "Filter": None,
         }
     )
     returns_path = folder / RETURNS_FILE
@@ -89,13 +97,14 @@ def write_source(folder: Path) -> None:
     pd.DataFrame(wide).to_parquet(returns_path)
 
 
-def rebuild_factors(doc: pd.DataFrame, last_month: str) -> dict[str, dict[str, float]]:
+def rebuild_factors(doc: pd.DataFrame, last_month: str) -> rebuild.Rebuild:
     """Stands in for app.rebuild.rebuild_factors, which needs the internet."""
     months = DAYS.strftime("%Y-%m")
-    return {
+    returns = {
         slug: {m: change(r) for m, r in zip(months, ready_made(slug), strict=True) if m >= "2005"}
         for slug, change in REBUILD.items()
     }
+    return rebuild.Rebuild(returns, missing_pct={"Size": MISSING_PCT})
 
 
 if __name__ == "__main__":

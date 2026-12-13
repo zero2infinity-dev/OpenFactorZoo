@@ -30,23 +30,27 @@ DOC_COLUMNS = [
     "Signal Rep Quality",
     # How the paper built its portfolios, for our rebuild
     "Sign",
+    "Stock Weight",
     "LS Quantile",
     "Portfolio Period",
     "Start Month",
+    "Filter",
 ]
 
 
-def last_rebuild() -> dict[str, dict[str, float]]:
-    """The rebuilt returns that are already stored, by factor and then by month."""
-    rebuilt: dict[str, dict[str, float]] = {}
+def last_rebuild() -> rebuild.Rebuild:
+    """The rebuild that is already stored."""
+    stored = rebuild.Rebuild()
     with connect() as conn:
         for row in conn.execute("SELECT slug, month, ret_pct FROM returns WHERE source='rebuild'"):
-            rebuilt.setdefault(row["slug"], {})[row["month"]] = row["ret_pct"]
-    return rebuilt
+            stored.returns.setdefault(row["slug"], {})[row["month"]] = row["ret_pct"]
+        for row in conn.execute("SELECT slug, missing_pct FROM results"):
+            stored.missing_pct[row["slug"]] = row["missing_pct"]
+    return stored
 
 
 def refresh() -> SourceError | None:
-    """Update everything. Returns the error if only the rebuild failed."""
+    """Update everything. Returns the error if only some or all of the rebuild failed."""
     doc = fetch(
         SOURCE_URL, DOC_FILE, lambda f: pd.read_csv(f, usecols=DOC_COLUMNS).set_index("Acronym")
     )
@@ -82,15 +86,16 @@ def refresh() -> SourceError | None:
 
     data_through = max(max(monthly) for monthly in ready_made.values())
     init_db()
-    rebuild_error = None
-    try:
-        rebuilt = rebuild.rebuild_factors(doc, data_through)
-    except SourceError as e:
-        rebuild_error, rebuilt = e, last_rebuild()
+    new = rebuild.rebuild_factors(doc, data_through)
+    rebuilt, missing_pct = new.returns, new.missing_pct
+    if new.error:  # keep the last good rebuild of whatever is absent
+        last = last_rebuild()
+        rebuilt, missing_pct = last.returns | rebuilt, last.missing_pct | missing_pct
     for factor, result in zip(factors, results, strict=True):
         slug = factor["slug"]
         comparison = compare(rebuilt.get(slug, {}), ready_made[slug])
         result["rebuild_corr"] = comparison and comparison["corr"]
+        result["missing_pct"] = missing_pct.get(slug)
         result["reliability"] = reliability(factor["copy_quality"], comparison)
 
     with connect() as conn:  # one transaction, so a failure leaves the old results in place
@@ -115,9 +120,9 @@ def refresh() -> SourceError | None:
             )
         conn.executemany(
             "INSERT INTO results (slug, before_avg, after_avg, after_low, after_high, kept, "
-            "before_months, after_months, verdict, reliability, rebuild_corr) VALUES (:slug, "
-            ":before_avg, :after_avg, :after_low, :after_high, :kept, :before_months, "
-            ":after_months, :verdict, :reliability, :rebuild_corr)",
+            "before_months, after_months, verdict, reliability, rebuild_corr, missing_pct) VALUES "
+            "(:slug, :before_avg, :after_avg, :after_low, :after_high, :kept, :before_months, "
+            ":after_months, :verdict, :reliability, :rebuild_corr, :missing_pct)",
             results,
         )
         conn.execute(
@@ -128,7 +133,7 @@ def refresh() -> SourceError | None:
     counts = Counter(r["verdict"] for r in results)
     summary = ", ".join(f"{counts[v]} {v}" for v in ("alive", "weakened", "unclear", "dead"))
     print(f"{len(results)} factors updated, data to {data_through}: {summary}.")
-    return rebuild_error
+    return new.error
 
 
 def main() -> None:
@@ -138,8 +143,8 @@ def main() -> None:
         sys.exit(f"Refresh failed, so the previous results are unchanged: {e}")
     if rebuild_error:
         sys.exit(
-            f"The new results are saved, but our own rebuild failed: {rebuild_error}. "
-            "Any earlier rebuild is kept."
+            "The new results are saved, but some or all of our own rebuild failed, so any earlier "
+            f"rebuild of those factors is kept. What went wrong: {rebuild_error}"
         )
 
 

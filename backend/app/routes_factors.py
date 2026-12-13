@@ -53,7 +53,7 @@ def get_factor(slug: str) -> dict:
             SELECT f.slug, f.name, f.group_name AS "group", f.summary, f.caveat, f.authors,
                    f.journal, f.pub_year, f.sample_start_year, f.copy_quality, r.before_avg,
                    r.after_avg, r.after_low, r.after_high, r.kept, r.before_months, r.after_months,
-                   r.verdict, r.reliability
+                   r.verdict, r.reliability, r.missing_pct
             FROM factors f JOIN results r USING (slug)
             WHERE f.slug = ?
             """,
@@ -82,7 +82,9 @@ def get_factor(slug: str) -> dict:
         ),
         "recent_avg": recent_avg,
         "faded_warning": faded_warning(row["verdict"], row["before_avg"], recent_avg),
-        "reliability_note": reliability_note(row["reliability"], row["copy_quality"], rebuild),
+        "reliability_note": reliability_note(
+            row["reliability"], row["copy_quality"], rebuild, row["missing_pct"]
+        ),
         "rebuild": rebuild,
         "returns": returns,
     }

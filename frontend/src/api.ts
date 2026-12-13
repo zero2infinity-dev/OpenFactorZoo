@@ -32,6 +32,7 @@ export type FactorDetail = Factor & {
   verdict_sentence: string;
   recent_avg: number | null; // the last 15 years, if the paper is that old
   faded_warning: string | null;
+  missing_pct: number | null; // companies without prices, for rebuilds that use accounts
   reliability_note: string;
   returns: { ready_made: MonthlyReturn[]; rebuild?: MonthlyReturn[] };
 };

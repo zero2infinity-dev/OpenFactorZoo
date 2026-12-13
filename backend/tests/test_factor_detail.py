@@ -99,3 +99,13 @@ def test_ac21_detail_has_our_rebuild_and_how_it_compares(filled, slug, corr, gap
         assert f["rebuild"]["our_avg"] - f["rebuild"]["their_avg"] == pytest.approx(gap)
     assert f["reliability"] == grade
     assert "Not rebuilt yet" not in f["reliability_note"]
+
+
+def test_ac26_detail_has_the_share_of_companies_without_prices(filled):
+    f = filled.get("/api/factors/Size").json()
+    assert f["missing_pct"] == 45.4
+    assert "no prices for 45% of" in f["reliability_note"]
+    for slug in ("Mom12m", "BMdec"):  # needs only prices; not rebuilt
+        f = filled.get(f"/api/factors/{slug}").json()
+        assert f["missing_pct"] is None
+        assert "no prices for" not in f["reliability_note"]
