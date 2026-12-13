@@ -3,6 +3,7 @@
   --fg: #1c1917;
   --muted: #78716c;
   --line: #e7e5e4;
+  --wash: #f5f5f4;
   --accent: #2563eb;
   --alive: #15803d;
   --weakened: #d97706;
@@ -16,6 +17,7 @@
     --fg: #fafaf9;
     --muted: #a8a29e;
     --line: #44403c;
+    --wash: #292524;
     --accent: #338ced;
     --alive: #4ade80;
     --weakened: #fbbf24;
@@ -31,10 +33,64 @@ body {
     16px/1.5 system-ui,
     sans-serif;
 }
-main {
+nav,
+main,
+footer {
   max-width: 64rem;
   margin: 0 auto;
-  padding: 1.5rem 1rem;
+  padding: 1rem;
+}
+nav {
+  display: flex;
+  gap: 1.5rem;
+}
+nav [aria-current] {
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+footer {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.notice {
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--weakened);
+  background: var(--wash);
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.filters button {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+}
+.filters [aria-pressed="true"] {
+  border-color: var(--fg);
+  background: var(--wash);
+}
+th button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+[aria-sort="ascending"] button::after {
+  content: " ↑";
+}
+[aria-sort="descending"] button::after {
+  content: " ↓";
 }
 a {
   color: var(--accent);
@@ -142,4 +198,21 @@ th {
 .tooltip strong {
   display: block;
   font-size: 1rem;
+}
+.plain {
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 40rem) {
+  .wide {
+    display: none;
+  }
+  .name {
+    width: 100%;
+    white-space: normal;
+  }
+  th,
+  td {
+    padding: 0.5rem 0.35rem;
+  }
 }

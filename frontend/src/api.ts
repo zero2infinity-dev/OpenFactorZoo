@@ -22,6 +22,7 @@ export type MonthlyReturn = { month: string; ret_pct: number };
 
 export type FactorDetail = Factor & {
   summary: string;
+  caveat: string | null;
   authors: string;
   journal: string;
   after_low: number;
@@ -29,6 +30,9 @@ export type FactorDetail = Factor & {
   before_months: number;
   after_months: number;
   verdict_sentence: string;
+  recent_avg: number | null; // the last 15 years, if the paper is that old
+  faded_warning: string | null;
+  reliability_note: string;
   returns: { ready_made: MonthlyReturn[] };
 };
 

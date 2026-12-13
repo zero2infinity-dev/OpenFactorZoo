@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from .db import connect
-from .verdicts import sentence
+from .verdicts import faded_warning, recent_average, reliability_note, sentence
 
 router = APIRouter(prefix="/api/factors")
 
@@ -50,9 +50,10 @@ def get_factor(slug: str) -> dict:
     with connect() as conn:
         row = conn.execute(
             """
-            SELECT f.slug, f.name, f.group_name AS "group", f.summary, f.authors, f.journal,
-                   f.pub_year, f.sample_start_year, r.before_avg, r.after_avg, r.after_low,
-                   r.after_high, r.kept, r.before_months, r.after_months, r.verdict, r.reliability
+            SELECT f.slug, f.name, f.group_name AS "group", f.summary, f.caveat, f.authors,
+                   f.journal, f.pub_year, f.sample_start_year, f.copy_quality, r.before_avg,
+                   r.after_avg, r.after_low, r.after_high, r.kept, r.before_months, r.after_months,
+                   r.verdict, r.reliability, r.rebuild_corr
             FROM factors f JOIN results r USING (slug)
             WHERE f.slug = ?
             """,
@@ -69,10 +70,18 @@ def get_factor(slug: str) -> dict:
     returns: dict[str, list[dict]] = {}
     for m in months:
         returns.setdefault(m["source"], []).append({"month": m["month"], "ret_pct": m["ret_pct"]})
+    recent_avg = recent_average(
+        {m["month"]: m["ret_pct"] for m in returns["ready_made"]}, row["pub_year"]
+    )
     return dict(row) | {
         "journal": JOURNALS.get(row["journal"], row["journal"]),
         "verdict_sentence": sentence(
             row["verdict"], row["pub_year"], row["before_avg"], row["after_avg"]
+        ),
+        "recent_avg": recent_avg,
+        "faded_warning": faded_warning(row["verdict"], row["before_avg"], recent_avg),
+        "reliability_note": reliability_note(
+            row["reliability"], row["copy_quality"], row["rebuild_corr"]
         ),
         "returns": returns,
     }

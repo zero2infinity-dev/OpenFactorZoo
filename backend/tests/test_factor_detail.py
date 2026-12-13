@@ -50,3 +50,35 @@ def test_ac13_detail_has_the_paper_and_the_verdict_sentence(filled):
     assert "2000" in f["verdict_sentence"]
     assert "1.00%" in f["verdict_sentence"]
     assert "0.91%" in f["verdict_sentence"]
+
+
+def test_ac15_detail_has_the_reliability_note(filled):
+    f = filled.get("/api/factors/BMdec").json()
+    assert f["reliability_note"].startswith("Medium reliability")
+    assert "Not rebuilt yet" in f["reliability_note"]
+
+
+def test_ac16_only_low_risk_factors_have_the_caveat(filled):
+    caveat = (
+        "The case for this factor is lower risk, not only higher returns. "
+        "This verdict only tests returns."
+    )
+    for listed in filled.get("/api/factors").json()["factors"]:
+        f = filled.get(f"/api/factors/{listed['slug']}").json()
+        assert f["caveat"] == (caveat if f["group"] == "Low risk" else None), f["slug"]
+
+
+def test_ac40_detail_has_the_last_15_years_and_the_warning(filled):
+    faded = filled.get("/api/factors/IndMom").json()
+    assert faded["verdict"] == "alive"
+    assert faded["recent_avg"] == pytest.approx(0.30)
+    assert "0.30% a month over the last 15 years" in faded["faded_warning"]
+
+    steady = filled.get("/api/factors/MaxRet").json()
+    assert steady["verdict"] == "alive"
+    assert steady["recent_avg"] == pytest.approx(steady["after_avg"])
+    assert steady["faded_warning"] is None
+
+    too_new = filled.get("/api/factors/BMdec").json()
+    assert too_new["recent_avg"] is None
+    assert too_new["faded_warning"] is None

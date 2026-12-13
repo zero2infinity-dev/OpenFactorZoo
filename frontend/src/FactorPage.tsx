@@ -13,22 +13,10 @@ export default function FactorPage({ slug }: { slug: string }) {
       .catch(() => setFailed(true));
   }, [slug]);
 
-  return (
-    <>
-      <nav>
-        <a href="/">← All factors</a>
-      </nav>
-      {failed ? (
-        <p role="alert">Couldn't load this factor. Try again.</p>
-      ) : factor === undefined ? (
-        <p>Loading…</p>
-      ) : factor === null ? (
-        <h1>Factor not found</h1>
-      ) : (
-        <Factor factor={factor} />
-      )}
-    </>
-  );
+  if (failed) return <p role="alert">Couldn't load this factor. Try again.</p>;
+  if (factor === undefined) return <p>Loading…</p>;
+  if (factor === null) return <h1>Factor not found</h1>;
+  return <Factor factor={factor} />;
 }
 
 function Factor({ factor: f }: { factor: FactorDetail }) {
@@ -40,6 +28,8 @@ function Factor({ factor: f }: { factor: FactorDetail }) {
       <h1>{f.name}</h1>
       <p>{f.summary}</p>
       <p className={`verdict ${f.verdict}`}>{f.verdict_sentence}</p>
+      {f.faded_warning && <p className="notice">{f.faded_warning}</p>}
+      {f.caveat && <p className="notice">{f.caveat}</p>}
 
       <h2>Running total of monthly returns</h2>
       <p className="muted">
@@ -73,6 +63,13 @@ function Factor({ factor: f }: { factor: FactorDetail }) {
               <td className="number">{percent(f.before_avg)}</td>
               <td className="number">{percent(f.after_avg)}</td>
             </tr>
+            {f.recent_avg !== null && (
+              <tr>
+                <th scope="row">Last 15 years</th>
+                <td></td>
+                <td className="number">{percent(f.recent_avg)}</td>
+              </tr>
+            )}
             <tr>
               <th scope="row">Months</th>
               <td className="number">{f.before_months}</td>
@@ -98,6 +95,9 @@ function Factor({ factor: f }: { factor: FactorDetail }) {
         zero, luck could explain the whole result. Kept is the after average as a share of the
         before average.
       </p>
+
+      <h2>How reliable this is</h2>
+      <p>{f.reliability_note}</p>
 
       <h2>The paper</h2>
       <p>

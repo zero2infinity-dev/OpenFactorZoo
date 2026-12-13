@@ -37,6 +37,44 @@ def reliability(copy_quality: str, rebuild_corr: float | None) -> str:
     return "medium"
 
 
+def reliability_note(grade: str, copy_quality: str, rebuild_corr: float | None) -> str:
+    copy = (
+        "as a good match."
+        if copy_quality == "1_good"
+        else "below good, so it may not match the original closely."
+    )
+    rebuild = (
+        "Not rebuilt yet, so we haven't checked these returns against our own."
+        if rebuild_corr is None
+        else f"Our own rebuild has a correlation of {rebuild_corr:.2f} with their returns."
+    )
+    return (
+        f"{grade.capitalize()} reliability. Chen and Zimmermann rate their copy of this paper "
+        f"{copy} {rebuild} Returns are before trading costs. We know only the year the paper came "
+        "out, not the month."
+    )
+
+
+def recent_average(returns: dict[str, float], pub_year: int) -> float | None:
+    """The average over the latest 15 years, or None if the paper is newer than that."""
+    year, month = max(returns).split("-")
+    start = f"{int(year) - 15}-{month}"
+    if f"{pub_year}-12" > start:
+        return None
+    return fmean(r for m, r in returns.items() if m > start)
+
+
+def faded_warning(verdict: str, before_avg: float, recent_avg: float | None) -> str | None:
+    """For factors that are Alive only because of the years just after their paper."""
+    if verdict != "alive" or recent_avg is None or recent_avg >= before_avg / 2:
+        return None
+    return (
+        f"This factor has faded. It averaged {recent_avg:.2f}% a month over the last 15 years, "
+        f"against {before_avg:.2f}% before its paper. The verdict counts every year since the "
+        "paper, so it doesn't show this."
+    )
+
+
 def score(returns: dict[str, float], sample_start_year: int, pub_year: int) -> dict:
     """Compare a factor's average return before and after publication.
 
