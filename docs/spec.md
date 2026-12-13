@@ -1,6 +1,6 @@
 # Spec: OpenFactorZoo
 
-**Status:** Approved by the owner on 2026-12-13  
+**Status:** Approved by the owner on 2026-12-13, including the "last 15 years" figure and warning (AC-40), which were added after T2  
 Acceptance criteria below are the test source. Changing an approved spec needs re-approval.
 
 ## Scope
@@ -26,6 +26,7 @@ Each factor's return is the monthly return, in percent, from buying the stocks i
 - **After:** January of the following year to the latest month.
 - **Kept:** the average "after" return divided by the average "before" return.
 - **Likely range:** the average "after" return, plus or minus two standard errors. A standard error is the standard deviation of the monthly returns divided by the square root of the number of months.
+- **Last 15 years:** the average return over the 15 years up to the latest month. It is only worked out if the paper came out at least 15 years before that month, so it never includes months from before the paper.
 
 Check the rows in order. The first match wins, using unrounded numbers.
 
@@ -37,6 +38,8 @@ Check the rows in order. The first match wins, using unrounded numbers.
 | Unclear | Everything else | It looks alive, but luck could explain the result |
 
 The verdict uses one source for both periods, so a change of data can't look like a factor fading.
+
+**Faded factors:** "after" covers every year since the paper, so a factor can be Alive on the strength of its early years alone. If an Alive factor's last-15-years average is below half of its "before" average, its page shows a warning. Half is the same line that Alive uses. The warning never changes the verdict. The verdict's cut-offs were set before we saw any results, and moving them to fit what we found would make them worth less.
 
 **How reliable the result is:** one grade per factor, plus a written note.
 
@@ -131,7 +134,7 @@ The 50 factors, with names, groups, summaries and caveats, live in `backend/app/
 | Method + path | Request | Response | Errors |
 | --- | --- | --- | --- |
 | GET /api/factors | | 200, `{data_through, refreshed_at, factors: [...]}`; both dates are null and the list is empty before the first refresh | |
-| GET /api/factors/{slug} | | 200, the factor, its result, its verdict sentence, its reliability note and its monthly returns by source | 404 unknown slug |
+| GET /api/factors/{slug} | | 200, the factor, its result, its verdict sentence, its last-15-years average and faded warning (null if there isn't one), its reliability note and its monthly returns by source | 404 unknown slug |
 | GET /api/compare?tickers=AAPL,MSFT | 2 to 5 tickers | 200, `{price_date, stale, factors: [...], stocks: [...]}`: each factor with its weight and whether it was used; each stock with its price, raw values, scores, combined score (null if there isn't one) and `too_close` | 422 wrong number of tickers, or any we don't score, naming them; 409 no scores yet |
 
 Each factor in the list has: `slug, name, group, pub_year, before_avg, after_avg, kept, verdict, reliability`.
@@ -140,7 +143,7 @@ Nothing on the website changes data or calls an outside service. Only `make refr
 
 ## UI
 1. **Scoreboard (`/`).** A count for each verdict, which also works as a filter, above a table: factor, group, paper year, before, after, kept, verdict, reliability. It opens with Alive first, then Weakened, Unclear and Dead, with the highest "kept" first within each.
-2. **Factor page (`/factor/<slug>`).** Name, one-line explanation and verdict sentence. Then a chart of the running total of monthly returns, where a flat line means the factor stopped earning. Then the before and after numbers, the reliability note and the paper.
+2. **Factor page (`/factor/<slug>`).** Name, one-line explanation and verdict sentence, with any warning or caveat directly below. Then a chart of the running total of monthly returns, where a flat line means the factor stopped earning. Then the before and after numbers, the reliability note and the paper.
 3. **Method page (`/method`).** How verdicts and grades work, how the 50 were picked, and what the site can't tell you.
 4. **Compare page (`/compare?tickers=AAPL,MSFT`).** A box for 2 to 5 tickers. Below it, one column per stock: company, price, combined score, then a row per factor, grouped, with the stock's figure, its score and the factor's share of the total. Under the table: the factors left out and why, and the warnings in AC-38.
 
@@ -174,6 +177,7 @@ Every page has a footer with the data credit and "Research, not investment advic
 - **AC-16** Every factor in the "Low risk" group also shows this caveat: "The case for this factor is lower risk, not only higher returns. This verdict only tests returns."
 - **AC-17** The method page states the verdict and grade rules, that about 1 in 50 truly dead factors could still clear the two-standard-error test by luck, how the 50 were picked, that the picks lean towards survivors, and which famous factors were left out and why.
 - **AC-18** Every page's footer credits Chen and Zimmermann (2022), links to their data and the CC BY 4.0 licence, says we calculated the verdicts from their data, and shows "Research, not investment advice."
+- **AC-40** A factor page shows the average return over the last 15 years. It leaves this out if the paper came out less than 15 years before the latest month. If an Alive factor's last-15-years average is below half of its "before" average, the page warns that it has faded, giving both averages. At exactly half there is no warning. No other verdict shows the warning, and the warning never changes a verdict. The method page explains this rule.
 
 **Our rebuild**
 - **AC-19** Stocks held in a month are chosen only from prices up to the end of the month before. Changing a price during the month never changes which stocks are held that month.
