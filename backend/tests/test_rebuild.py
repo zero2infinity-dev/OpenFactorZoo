@@ -194,6 +194,35 @@ def test_listed_stocks_are_common_shares_on_the_three_exchanges(tmp_path, monkey
     assert rebuild.listed_stocks() == ["AAPL", "BRK-B", "IOR", "NA"]
 
 
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("Blackrock Core Bond Trust", False),
+        ("Gabelli Equity Trust, Inc. (The) Common Stock", False),
+        ("Invesco Municipal Opportunity Trust Common Stock", False),
+        ("XAI Floating Rate & Alternative Income Trust Common Shares", False),
+        ("Entergy New Orleans, LLC First Mortgage Bonds, 5.0% Series due 2052", False),
+        ("PPlus Tr GSC-2 Tr Ctf Fltg Rate", False),
+        ("SAP SE ADS", False),
+        ("Nanobiotix S.A. - ADSs", False),
+        ("Mizuho Financial Group, Inc. Sponosred ADR (Japan)", False),
+        # Companies with much the same words in their names
+        ("BlackRock, Inc. Common Stock", True),
+        ("Invesco Mortgage Capital Inc. Common Stock", True),
+        ("Franklin BSP Realty Trust, Inc. Common Stock", True),
+        ("Universal Health Realty Income Trust Common Stock", True),
+        ("Office Properties Income Trust - Common shares of beneficial interest", True),
+        ("Our Bond, Inc. - Common Stock", True),
+        ("ADS-TEC ENERGY PLC - Ordinary Shares", True),
+    ],
+)
+def test_funds_and_bonds_are_told_from_companies_by_name(name, kept, tmp_path, monkeypatch):
+    for file, text in LISTS.items():
+        (tmp_path / file).write_text(text.replace("Apple Inc. - Common Stock", name))
+    monkeypatch.setattr(rebuild, "LISTS_URL", tmp_path.as_uri())
+    assert ("AAPL" in rebuild.listed_stocks()) == kept
+
+
 def test_ac23_a_missing_stock_list_is_named(tmp_path, monkeypatch):
     monkeypatch.setattr(rebuild, "LISTS_URL", tmp_path.as_uri())
     with pytest.raises(SourceError, match="nasdaqlisted.txt"):

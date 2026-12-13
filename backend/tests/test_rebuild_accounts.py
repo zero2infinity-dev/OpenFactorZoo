@@ -140,7 +140,7 @@ def july(**moves) -> dict:
 
 
 def test_ac25_size_by_hand(run):
-    big = {f"S{i}": {"shares": (1000, 1000, 1000)} for i in range(5, 10)}
+    big = {f"S{i}": {"shares": (400, 400, 400)} for i in range(5, 10)}
     returns = run("Size", big, july(S0=10, S9=5))
     # Five small stocks averaged 10 / 5, and five big ones 5 / 5.
     assert returns["2013-07"] == about(2 - 1)
@@ -265,7 +265,8 @@ def test_market_value_is_what_the_company_was_worth_at_the_time():
     assert market.share_splits["S0"] == [(later, 2.0)] and market.share_splits["S1"] == []
     # Both reported 100 shares. Yahoo now shows 100 as the June price of every stock.
     shares = pd.DataFrame(100.0, index=market.last_days, columns=STOCKS).assign(S0=200.0)
-    market.add_accounts(accounts.Accounts({"shares": shares}, set(), dict.fromkeys(STOCKS, 1), 0))
+    figures = {"shares": shares, "assets": shares * 1000}
+    market.add_accounts(accounts.Accounts(figures, set(), {}, 0))
     june, september = market.market_value.loc["2013-06"], market.market_value.loc["2013-09"]
     assert june["S0"] == 200 * 100  # $200 a share before the split
     assert june["S1"] == pytest.approx(139.8 * 100)  # $139.80 before the spin-off
@@ -290,18 +291,44 @@ def test_ac24_accounts_filed_on_the_last_trading_day_are_too_late(run, filed, ex
     assert run("AssetGrowth", books, july(S0=2, S1=-3))["2013-07"] == about(expected)
 
 
+def test_each_class_of_shares_has_the_whole_value_and_they_split_the_weight():
+    prices = daily_prices({"S1": {"2013-06": -99}}, {}, {})
+    market = rebuild.Market(prices)
+    # Like Berkshire Hathaway, the company behind S0 and S1 counts its shares in terms of the
+    # dearer class. S2 is on its own, and nobody knows which company S3 belongs to.
+    shares = pd.DataFrame(10.0, index=market.last_days, columns=STOCKS)
+    figures = {"shares": shares, "assets": shares * 1000}
+    market.add_accounts(accounts.Accounts(figures, set(), {"S0": 1, "S1": 1, "S2": 2}, 0))
+    june = market.market_value.loc["2013-06"]
+    assert (june["S0"], june["S1"], june["S2"], june["S3"]) == (1000, 1000, 1000, 1000)
+    weights = market.weights.loc["2013-06"]
+    assert (weights["S0"], weights["S1"], weights["S2"], weights["S3"]) == (500, 500, 1000, 1000)
+
+
 def test_a_company_with_two_share_classes_counts_once(run, monkeypatch):
     books = {"S0": {"costs": 200, "shares": (300, 300, 300)}, "S1": {"costs": 300}}
     real = accounts.read_accounts
 
-    def two_classes(*args):
+    def three_classes(*args):
         result = real(*args)
-        result.classes["S0"] = 3
+        result.companies |= dict.fromkeys(["S0", "S8", "S9"], 1000)
         return result
 
-    monkeypatch.setattr(accounts, "read_accounts", two_classes)
+    monkeypatch.setattr(accounts, "read_accounts", three_classes)
     # S0's three classes share its value, so this one weighs the same as S1.
     assert run("GP", books, july(S0=8, S1=4))["2013-07"] == about((8 + 4) / 2)
+
+
+def test_a_value_above_50_times_total_assets_or_without_any_does_not_count():
+    market = rebuild.Market(daily_prices({}, {}, {}))
+    shares = pd.DataFrame(100.0, index=market.last_days, columns=STOCKS)  # worth 10,000
+    assets = shares * 0 + 1000
+    figures = {"shares": shares, "assets": assets.assign(S0=200, S1=199, S2=np.nan)}
+    market.add_accounts(accounts.Accounts(figures, set(), {}, 0))
+    june = market.market_value.loc["2013-06"]
+    assert june["S0"] == 10_000
+    assert np.isnan(june["S1"]) and np.isnan(june["S2"])
+    assert market.weights.loc["2013-06"].isna().tolist() == [False, True, True] + [False] * 7
 
 
 def test_ac27_without_a_contact_only_the_price_factors_are_rebuilt(run, monkeypatch):

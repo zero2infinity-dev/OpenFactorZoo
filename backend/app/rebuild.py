@@ -17,7 +17,14 @@ from .sources import SourceError, fetch
 LISTS_URL = "https://www.nasdaqtrader.com/dynamic/SymDir"
 NOT_COMMON_STOCK = (
     r"(?i)warrant|\brights?\b|\bunits?\b|preferred|depositar|depository|\bnotes?\b|debenture|"
-    r"\bfund\b|closed.end|\bETN|subordinated"
+    r"\bfund\b|closed.end|\bETN|subordinated|\bAD[RS]s?\b(?!-)|"
+    # Bonds, and certificates backed by them
+    r"mortgage bonds|\bSTRATS\b|\bCorTS\b|certificates|\bTr Ct|\bTr Certs|"
+    # Funds that don't call themselves one. Property companies use some of the same words.
+    r"municipal|\b(?:term|opportunity) trust\b|(?<!realty )(?<!properties )\bincome trust\b|"
+    r"^(?!.*realty)(?:the )?(?:abrdn|barings (?:corporate|participation)|blackrock|eaton vance|"
+    r"franklin|gabelli|gamco|invesco|john hancock|nuveen|royce)\b"
+    r".*\b(?:trust|beneficial|investors|portfolio|opp)\b"
 )
 
 FIRST_MONTH = "2013-01"
@@ -27,6 +34,9 @@ FIRST_PRICE = "2011-12-01"
 BATCH = 200
 ENOUGH = 0.9  # fewer stocks than this and the download counts as failed
 MAX_GAIN = 3.0  # 300% in a month; some of Yahoo's prices are plainly wrong
+# A company's value in terms of its total assets. More means that a price or share count is wrong.
+# Without total assets there is no telling, so the company has no value.
+MAX_VALUE = 50
 
 
 @dataclass
@@ -142,9 +152,14 @@ class Market:
             name: figures.set_axis(self.close.index) for name, figures in known.figures.items()
         }
         # The counts are in today's shares, so turn them back into the shares of the time.
-        self.market_value = self.price * self.figures["shares"] / self.shares_since
-        # A company's classes of shares split its value, so that it doesn't weigh double.
-        self.weights = self.market_value / pd.Series(known.classes)
+        value = self.price * self.figures["shares"] / self.shares_since
+        value = value.where(value <= MAX_VALUE * self.figures["assets"])
+        # A count covers every class of shares, sometimes in terms of the dearest one, as with
+        # Berkshire Hathaway. So each class has the highest value of any, and they split its weight.
+        company = [known.companies.get(stock, stock) for stock in value.columns]
+        classes = value.T.groupby(company, sort=False)
+        self.market_value = classes.transform("max").T
+        self.weights = self.market_value / classes.transform("size")
         self.non_financial = sorted(known.non_financial)
 
 

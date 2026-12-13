@@ -7,7 +7,7 @@ dev: ## API on :8000, UI on :5173
 	cd backend && uv run uvicorn app.main:app --reload --port 8000 & \
 	cd frontend && npm run dev
 
-refresh: ## download the returns, work out every verdict and rebuild what we can (about 3 minutes)
+refresh: ## download the returns, work out every verdict and rebuild what we can (about 5 minutes, or 8 when it downloads the SEC accounts)
 	cd backend && uv run --group refresh python -m app.refresh
 
 fmt:

@@ -19,6 +19,7 @@ from datetime import date, timedelta
 from io import TextIOWrapper
 from math import prod
 from pathlib import Path
+from statistics import median
 from typing import NamedTuple
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -82,7 +83,15 @@ SALES = [
 ]
 BANK_INTEREST = ["InterestAndDividendIncomeOperating"]
 BANK_OTHER_INCOME = ["NoninterestIncome"]
-COSTS = ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"]
+COSTS = [
+    "CostOfRevenue",
+    "CostOfGoodsAndServicesSold",
+    "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization",
+    "CostOfGoodsSold",
+    "CostOfGoodsSoldExcludingDepreciationDepletionAndAmortization",
+    "CostOfServices",
+    "CostOfServicesExcludingDepreciationDepletionAndAmortization",
+]
 GROSS_PROFIT = ["GrossProfit"]
 NET_INCOME = ["NetIncomeLoss", "ProfitLoss"]
 PUBLIC_FLOAT = "EntityPublicFloat"
@@ -126,8 +135,15 @@ NINE_MONTHS = (260, 285)
 YEAR = (350, 380)
 
 YEARLY_FORMS = ("10-K", "20-F", "40-F")
+# Foreign companies' reports. Many of them trade here as receipts worth several shares each, or part
+# of one, so these counts don't go with Yahoo's prices.
+NO_SHARE_COUNTS = ("20-F", "6-K")
 LARGE_FLOAT = 75e6  # dollars of shares in public hands
 LARGE_SINCE = 2012
+
+# Some counts are filed in the wrong units, 1,000 or 1,000,000 times too big or too small.
+USUAL_MONTHS = 36
+MOST_UNUSUAL = 30  # times the usual count, or less than one part in 30 of it
 
 Split = tuple[date, float]
 
@@ -147,7 +163,7 @@ class Accounts:
         str, pd.DataFrame
     ]  # by name, with a row for each date and a column for each stock
     non_financial: set[str]  # leaves out stocks whose industry we don't know
-    classes: dict[str, int]  # how many of our stocks belong to the same company
+    companies: dict[str, int]  # each stock's company, which can have several classes of shares
     missing_pct: float | None
 
 
@@ -184,18 +200,23 @@ def download(file: str, zipped: bool = False) -> Path:
 
 
 def non_financial_companies() -> set[int]:
-    """Companies whose industry code is outside 6000 to 6999, from the SEC's latest quarter."""
+    """Companies whose industry code is outside 6000 to 6999.
+
+    The SEC lists the codes of the companies that filed accounts in each quarter. Some file nothing
+    in a given quarter, so this reads a year of them. The newest code counts.
+    """
     links = re.findall(
         r"/(files/[^\"'\s]*?(\d{4}q[1-4])\.zip)", download(INDUSTRIES_PAGE).read_text()
     )
     if not links:
         raise SourceError("the SEC's page of financial statements has no downloads on it")
-    latest, _ = max(links, key=lambda link: link[1])
-    with zipfile.ZipFile(download(latest, zipped=True)) as z, z.open("sub.txt") as f:
-        rows = csv.DictReader(TextIOWrapper(f, "utf-8", "replace"), delimiter="\t")
-        return {
-            int(r["cik"]) for r in rows if r["sic"] and not 6000 <= int(float(r["sic"])) <= 6999
-        }
+    codes: dict[int, int] = {}
+    for file, _ in sorted(set(links), key=lambda link: link[1], reverse=True)[:4]:
+        with zipfile.ZipFile(download(file, zipped=True)) as z, z.open("sub.txt") as f:
+            for row in csv.DictReader(TextIOWrapper(f, "utf-8", "replace"), delimiter="\t"):
+                if row["sic"]:
+                    codes.setdefault(int(row["cik"]), int(float(row["sic"])))
+    return {company for company, code in codes.items() if not 6000 <= code <= 6999}
 
 
 def read_facts(company: dict) -> list[Fact]:
@@ -214,6 +235,7 @@ def read_facts(company: dict) -> list[Fact]:
         for names, unit in ((MONEY, "USD"), (SHARES, "shares"))
         for tag in names
         for f in tags.get(tag, {}).get("units", {}).get(unit, [])
+        if unit == "USD" or not f["form"].startswith(NO_SHARE_COUNTS)
     ]
 
 
@@ -239,8 +261,10 @@ class Known:
         self.splits = splits
         self.values: dict[tuple[str, date], dict[int, float]] = defaultdict(dict)
         self.year_end: date | None = None
+        self.balance_end: date | None = None  # of the latest balance sheet
         self.income_end: date | None = None  # of the latest quarter or year
         self.share_dates: dict[str, set[date]] = defaultdict(set)
+        self.counts_filed: dict[tuple[date, str], list[float]] = defaultdict(list)
 
     def add(self, fact: Fact) -> None:
         value = fact.value
@@ -251,9 +275,12 @@ class Known:
             # Companies restate counts for splits before they file, so only later ones matter.
             value *= prod(ratio for day, ratio in self.splits if day > fact.filed)
             self.share_dates[fact.tag].add(fact.end)
+            self.counts_filed[fact.filed, fact.tag].append(value)
         self.values[fact.tag, fact.end][days] = value
-        if fact.tag in ASSETS and fact.yearly:
-            self.year_end = max(self.year_end or fact.end, fact.end)
+        if fact.tag in ASSETS:
+            self.balance_end = max(self.balance_end or fact.end, fact.end)
+            if fact.yearly:
+                self.year_end = max(self.year_end or fact.end, fact.end)
         if fact.tag in NET_INCOME and any(a <= days <= b for a, b in (QUARTER, YEAR)):
             self.income_end = max(self.income_end or fact.end, fact.end)
 
@@ -272,14 +299,21 @@ class Known:
                 return day
         return None
 
-    def shares(self, tag: str, day: date, months: int) -> tuple[date, float] | None:
-        """The newest count of one kind by a day, and its date, unless it is too old by then."""
+    def usual_shares(self, day: date) -> float:
+        """The middle one of what each recent report gave, with a vote for each kind of count."""
+        oldest = months_before(day, USUAL_MONTHS)
+        votes = [median(c) for (filed, _), c in self.counts_filed.items() if filed >= oldest]
+        return median(votes) if votes else 0
+
+    def shares(self, tag: str, day: date, months: int, usual: float) -> tuple[date, float] | None:
+        """The newest believable count of one kind by a day, and its date, unless it is too old."""
         oldest = months_before(day, months)
-        end = max((d for d in self.share_dates[tag] if oldest <= d <= day), default=None)
-        if end is None:
-            return None
-        counts = self.values[tag, end]
-        return end, counts[min(counts)]  # the average over the shortest period
+        for end in sorted((d for d in self.share_dates[tag] if oldest <= d <= day), reverse=True):
+            counts = self.values[tag, end]
+            count = counts[min(counts)]  # the average over the shortest period
+            if usual / MOST_UNUSUAL <= count <= usual * MOST_UNUSUAL:
+                return end, count
+        return None
 
 
 def cash(known: Known, day: date) -> float | None:
@@ -385,13 +419,14 @@ def fourth_quarter_income(known: Known, day: date) -> float | None:
 
 def share_figures(known: Known, day: date) -> dict[str, float]:
     figures = {}
+    usual = known.usual_shares(day)
     # A tie goes to the first kind, because max keeps the first of equals.
-    counts = [count for tag in SHARES if (count := known.shares(tag, day, 18))]
+    counts = [count for tag in SHARES if (count := known.shares(tag, day, 18, usual))]
     if counts:
         figures["shares"] = max(counts, key=lambda count: count[0])[1]
     for tag in SHARES:
-        now = known.shares(tag, months_before(day, 6), 6)
-        before = known.shares(tag, months_before(day, 18), 6)
+        now = known.shares(tag, months_before(day, 6), 6, usual)
+        before = known.shares(tag, months_before(day, 18), 6, usual)
         if now and before:
             figures["share_growth"] = now[1] / before[1] - 1
             break
@@ -413,6 +448,8 @@ def figures_on(
         if read > start:
             yearly, quarterly = yearly_figures(known), quarterly_figures(known)
         row = share_figures(known, day)
+        if known.balance_end and known.balance_end >= months_before(day, 18):
+            row["assets"] = known.get(ASSETS, known.balance_end)
         if known.year_end and known.year_end >= months_before(day, 18):
             row |= yearly
         if known.income_end and known.income_end >= months_before(day, 6):
@@ -444,7 +481,7 @@ def read_accounts(days: list[date], splits: dict[str, list[Split]]) -> Accounts:
                 rows[ticker] = figures_on(facts, days, splits[ticker])
 
     names = [
-        *("shares", "share_growth", "book_equity", "sales"),
+        *("shares", "share_growth", "assets", "book_equity", "sales"),
         *("gross_profitability", "asset_growth", "accruals", "roaq"),
     ]
     empty = [{}] * len(days)
@@ -458,6 +495,6 @@ def read_accounts(days: list[date], splits: dict[str, list[Split]]) -> Accounts:
             for name in names
         },
         non_financial={t for cik in non_financial for t in tickers.get(cik, [])},
-        classes={t: len(same) for same in tickers.values() for t in same},
+        companies={t: cik for cik, same in tickers.items() for t in same},
         missing_pct=100 * large["missing"] / large.total() if large else None,
     )

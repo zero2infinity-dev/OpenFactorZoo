@@ -228,6 +228,65 @@ def test_share_growth_never_mixes_two_kinds_of_count():
     assert figures.get("share_growth") is None
 
 
+def quarters(*counts: float) -> list[list[dict]]:
+    """A quarterly report every three months from April 2012, each with one share count."""
+    ends = ["2012-04-30", "2012-07-31", "2012-10-31", "2013-01-31", "2013-04-30", "2013-07-31"]
+    return [filing("10-Q", end, (COVER, end, n)) for end, n in zip(ends, counts, strict=False)]
+
+
+@pytest.mark.parametrize("wrong", [1000 * 1000, 1000 * 1e6, 1, 31 * 1000, 1000 / 31])
+def test_a_share_count_in_the_wrong_units_is_passed_over(wrong):
+    (figures,) = known_on(quarters(990, 995, 1000, wrong), "2013-02-28")
+    assert figures["shares"] == 1000
+
+
+@pytest.mark.parametrize("real", [29 * 1000, 1000 / 29])
+def test_a_big_but_believable_change_in_shares_counts(real):
+    (figures,) = known_on(quarters(1000, 1000, 1000, real), "2013-02-28")
+    assert figures["shares"] == real
+
+
+def test_wrong_units_do_not_look_like_share_growth():
+    counts = [("2012-01-31", 1e9), ("2012-04-30", 1000), ("2012-07-31", 1000), ("2013-01-31", 1100)]
+    filings = [filing("10-Q", end, (COVER, end, value)) for end, value in counts]
+    (figures,) = known_on(filings, "2013-07-31")
+    assert figures.get("share_growth") is None
+
+
+def test_each_kind_of_count_has_one_vote_per_report():
+    # The income statement is in thousands and has ten figures, but the cover pages outvote it.
+    averages = [(AVERAGE, f"20{y}-01-01", f"20{y}-12-31", 1) for y in range(10, 13)] * 3
+    filings = quarters(1000, 1000, 1000)
+    filings.append(filing("10-K", "2013-02-20", (COVER, "2013-01-31", 1010), *averages))
+    (figures,) = known_on(filings, "2013-02-28")
+    assert figures["shares"] == 1010
+
+
+def test_a_new_company_with_100_shares_before_it_listed():
+    before, after = known_on(quarters(100, 5e6, 5e6), "2012-06-29", "2012-11-30")
+    assert (before["shares"], after["shares"]) == (100, 5e6)
+
+
+def test_total_assets_come_from_the_latest_balance_sheet_of_any_kind():
+    filings = [
+        report(2012, "2013-02-20", Assets=(800, 1000)),
+        filing("10-Q", "2013-05-06", ("Assets", "2013-03-31", 1200)),
+    ]
+    yearly, quarterly, old = known_on(filings, "2013-02-28", "2013-05-31", "2014-10-31")
+    assert (yearly["assets"], quarterly["assets"]) == (1000, 1200)
+    # Growth still comes from the two year ends.
+    assert yearly["asset_growth"] == quarterly["asset_growth"] == pytest.approx(0.25)
+    assert "assets" not in old
+
+
+@pytest.mark.parametrize("form", ["20-F", "20-F/A", "6-K"])
+def test_foreign_reports_count_shares_that_may_not_be_the_ones_traded_here(form):
+    foreign = filing(form, "2013-02-20", (COVER, "2012-12-31", 1000), ("Assets", "2012-12-31", 50))
+    (figures,) = known_on([foreign], "2013-02-28")
+    assert "shares" not in figures
+    assert figures["assets"] == 50  # the dollars are still good
+
+
 @pytest.fixture
 def sec(tmp_path, monkeypatch):
     """A folder that stands in for the SEC's website."""
@@ -278,6 +337,18 @@ def test_non_financial_companies_come_from_the_latest_industry_codes(sec):
     assert read("MAKER", *codes, "UNKNOWN").non_financial == {"MAKER", "LAST", "NEXT"}
 
 
+def test_industry_codes_cover_companies_that_skipped_the_latest_quarter(sec):
+    assets = [report(2012, "2013-02-20", Assets=1000)]
+    write_sec(
+        sec,
+        dict.fromkeys(["QUIET", "QUIETBANK", "NOWBANK", "NOWMAKER", "NEVER"], assets),
+        industries={"QUIET": None, "QUIETBANK": None, "NOWBANK": 6021, "NEVER": None},
+        older_industries={"QUIET": 3500, "QUIETBANK": 6021, "NOWBANK": 3500, "NOWMAKER": 6021},
+    )
+    read_stocks = read("QUIET", "QUIETBANK", "NOWBANK", "NOWMAKER", "NEVER")
+    assert read_stocks.non_financial == {"QUIET", "NOWMAKER"}
+
+
 def test_two_share_classes_have_the_same_accounts(sec):
     write_sec(sec, {"ONE-A": [report(2012, "2013-02-20", Assets=(100, 120))]})
     tickers = (
@@ -286,7 +357,7 @@ def test_two_share_classes_have_the_same_accounts(sec):
     (sec / TICKERS_FILE).write_text(tickers)
     result = read("ONE-A", "ONE-B")
     assert result.figures["asset_growth"].iloc[0].tolist() == pytest.approx([0.2, 0.2])
-    assert result.classes == {"ONE-A": 2, "ONE-B": 2}
+    assert result.companies == {"ONE-A": 1000, "ONE-B": 1000}
 
 
 def test_ac27_without_a_contact_the_sec_is_never_contacted(sec, monkeypatch):
@@ -312,7 +383,8 @@ def test_ac27_every_request_carries_the_contact(sec, monkeypatch):
 
     monkeypatch.setattr(accounts, "urlopen", spy)
     read("A")
-    assert contacts == ["Made-up tests test@example.com"] * 4
+    # The tickers, the accounts, the page of quarters and the latest four of those
+    assert contacts == ["Made-up tests test@example.com"] * 7
 
 
 def test_our_copy_is_used_for_seven_days(sec, tmp_path):
