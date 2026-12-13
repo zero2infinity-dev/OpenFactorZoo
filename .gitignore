@@ -1,0 +1,14 @@
+node_modules
+dist
+test-results
+playwright-report
+__pycache__
+.venv
+.pytest_cache
+.ruff_cache
+.coverage
+backend/data
+.env
+.env.*
+!.env.example
+.dev.vars

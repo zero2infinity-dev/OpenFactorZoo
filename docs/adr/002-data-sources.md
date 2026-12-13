@@ -1,0 +1,6 @@
+# ADR-002: Verdicts use ready-made returns; our rebuild is a cross-check
+
+- **Status:** proposed
+- **Context:** The site compares returns before and after each paper was published. The SEC's free bulk accounts start in 2009, and 158 of Chen and Zimmermann's 212 factors were published before then. Free price sources also lack delisted stocks. Joining their returns to ours partway through a chart could make a change of data look like a factor fading.
+- **Decision:** Work out every verdict from Chen and Zimmermann's monthly returns alone, fixed to release 2026.10 (CC BY 4.0). Rebuild factors from Yahoo Finance prices (through `yfinance`) and the SEC's bulk company facts from 2013, and use them for the reliability grade, a second chart line and the compare page (ADR-004), never for a verdict. Leave Ken French's data out of v1.
+- **Consequences:** All 50 verdicts are possible from T1, and the data can be reused publicly with credit. The verdicts rest on data that was built from paid sources, so the site must say so. New data arrives only when they publish a release, about once a year, and moving to it means changing the release name in one place. `yfinance` is unofficial, may break, and needs its terms checked before the site goes public.
