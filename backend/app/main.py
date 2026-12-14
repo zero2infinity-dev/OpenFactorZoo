@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import connect, init_db
+from .routes_compare import router as compare_router
 from .routes_factors import router as factors_router
 
 
@@ -17,6 +18,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="OpenFactorZoo", lifespan=lifespan)
 app.include_router(factors_router)
+app.include_router(compare_router)
 
 
 @app.get("/api/health")

@@ -231,6 +231,71 @@ th {
   padding: 0;
   list-style: none;
 }
+.tickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tickers input {
+  flex: 1 1 12rem;
+  max-width: 24rem;
+  min-width: 0;
+}
+.tickers input,
+.tickers button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.4rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.compare {
+  table-layout: fixed;
+}
+.compare th,
+.compare td {
+  width: 8rem;
+  white-space: normal;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+.compare tr > :first-child {
+  position: sticky;
+  left: 0;
+  width: 16rem;
+  background: var(--bg);
+}
+.compare th {
+  color: var(--fg);
+}
+.compare small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.compare .combined strong {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+.compare .group {
+  padding-top: 1.5rem;
+  color: var(--muted);
+}
+.meter {
+  display: block;
+  height: 4px;
+  margin: 0.2rem 0;
+  border-radius: 2px;
+  background: var(--line);
+}
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
 @media (max-width: 40rem) {
   .wide {
     display: none;
@@ -242,5 +307,12 @@ th {
   th,
   td {
     padding: 0.5rem 0.35rem;
+  }
+  .compare th,
+  .compare td {
+    width: 5.5rem;
+  }
+  .compare tr > :first-child {
+    width: 9rem;
   }
 }

@@ -6,7 +6,8 @@ an average, so the averages are exact: 1.00% a month before publication, and AFT
 i/1000 after it, where i is the factor's place in the catalogue. The months before 1990 hold
 wild numbers that the verdicts must ignore.
 
-To fill the database that DB_PATH names: python -m tests.fixtures.made_up_source <folder>
+To fill the database that DB_PATH names, with scores for ten made-up stocks as well:
+python -m tests.fixtures.made_up_source <folder>
 """
 
 import sys
@@ -14,8 +15,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from app import rebuild, refresh
+from app import accounts, rebuild, refresh, scores
 from app.catalogue import load_catalogue
+from tests.fixtures.made_up_market import TICKERS, flat_prices, use_market, write_market
 
 DOC_FILE = "SignalDoc.csv"
 RETURNS_FILE = "Portfolios/Full Sets OP/PredictorLSretWide.parquet"
@@ -32,14 +34,18 @@ AFTER = [
 # 0.30% a month over the last 15 years (1996 to 2010). MaxRet earned the same throughout.
 OLDER = {"IndMom": 0.30, "MaxRet": None}
 
-# Our rebuild runs from January 2005 here. For the first factor it matches the ready-made returns
-# exactly. For the next it has the same ups and downs but a higher average. For the last it moves
-# the opposite way. Size stands in for the factors that use company accounts.
+# Our rebuild runs from January 2005 here. For most factors it matches the ready-made returns
+# exactly. For Mom12m it has the same ups and downs but a higher average, and STreversal moves the
+# opposite way. Size stands in for the factors that use company accounts. The last three are Alive,
+# so stocks are scored on those.
 REBUILD = {
     "Mom6m": lambda r: r,
     "Mom12m": lambda r: r + 0.25,
     "STreversal": lambda r: -r,
     "Size": lambda r: r,
+    "MaxRet": lambda r: r,
+    "AssetGrowth": lambda r: r,
+    "Accruals": lambda r: r,
 }
 MISSING_PCT = 45.4
 
@@ -77,7 +83,9 @@ def write_source(folder: Path) -> None:
     doc = pd.DataFrame(
         {
             "Acronym": SLUGS,
-            "Signal Rep Quality": ["2_fair" if i % 7 == 6 else "1_good" for i in range(50)],
+            "Signal Rep Quality": [
+                "2_fair" if i % 7 == 6 and s != "MaxRet" else "1_good" for i, s in enumerate(SLUGS)
+            ],
             "Authors": [f"Author {i}" for i in range(50)],
             "Year": [1993 if s in OLDER else 2000 for s in SLUGS],
             "Journal": "JF",
@@ -107,8 +115,26 @@ def rebuild_factors(doc: pd.DataFrame, last_month: str) -> rebuild.Rebuild:
     return rebuild.Rebuild(returns, missing_pct={"Size": MISSING_PCT})
 
 
+def score_stocks(folder: Path) -> None:
+    """The first stock had no big day in the last month, and each one after it had a bigger one.
+
+    Assets grew in the same order, except that OAK's shrank. Everyone's accruals are zero, and IVY
+    has no accounts.
+    """
+    close = flat_prices()
+    growth = {}
+    for i, ticker in enumerate(TICKERS):
+        close.loc["2013-06-05":, ticker] *= 1 + i / 100
+        growth[ticker] = {"assets": (1000, 950 if ticker == "OAK" else 1000 + 10 * i)}
+    write_market(folder, books=growth, without_accounts=["IVY"])
+    use_market(folder, close)
+    accounts.download = lambda file, zipped=False: folder / file
+    scores.main()
+
+
 if __name__ == "__main__":
     write_source(Path(sys.argv[1]))
     refresh.SOURCE_URL = Path(sys.argv[1]).as_uri()
     rebuild.rebuild_factors = rebuild_factors
     refresh.main()
+    score_stocks(Path(sys.argv[1]))

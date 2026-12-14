@@ -1,4 +1,4 @@
-.PHONY: setup dev refresh fmt lint test build smoke smoke-debug ac-check verify
+.PHONY: setup dev refresh scores fmt lint test build smoke smoke-debug ac-check verify
 setup:
 	cd backend && uv sync --group refresh
 	cd frontend && npm install
@@ -9,6 +9,9 @@ dev: ## API on :8000, UI on :5173
 
 refresh: ## download the returns, work out every verdict and rebuild what we can (about 5 minutes, or 8 when it downloads the SEC accounts)
 	cd backend && uv run --group refresh python -m app.refresh
+
+scores: ## score every stock at the latest prices, for the compare page (about 5 minutes, or 8 when it downloads the SEC accounts)
+	cd backend && uv run --group refresh python -m app.scores
 
 fmt:
 	cd backend && uv run ruff format . && uv run ruff check --fix .

@@ -50,3 +50,44 @@ export async function getFactor(slug: string): Promise<FactorDetail | null> {
   if (!response.ok) throw new Error(`GET /api/factors/${slug} returned ${response.status}`);
   return response.json();
 }
+
+export type ScoredFactor = {
+  slug: string;
+  name: string;
+  group: string;
+  used: boolean; // whether it counts towards the combined scores
+  weight: number | null;
+  left_out: string | null; // why, if it isn't used
+  // What a stock's raw value is. Null if no stock has a score on this factor.
+  figure: string | null;
+  favours: "high" | "low" | null;
+  unit: "percent" | "ratio" | "dollars" | null;
+};
+
+export type ScoredStock = {
+  ticker: string;
+  company: string;
+  price: number;
+  scores: Record<string, { raw_value: number; score: number }>; // by factor, if it has data
+  combined: number | null;
+  too_close: boolean;
+};
+
+export type Comparison = {
+  price_date: string;
+  stale: boolean;
+  factors: ScoredFactor[];
+  stocks: ScoredStock[];
+};
+
+/** If the stocks can't be compared, `problem` says why, and `scored` whether there are any scores. */
+export async function getComparison(
+  tickers: string,
+): Promise<Comparison | { problem: string; scored: boolean }> {
+  const response = await fetch(`/api/compare?tickers=${encodeURIComponent(tickers)}`);
+  if (response.status === 409 || response.status === 422) {
+    return { problem: (await response.json()).detail, scored: response.status === 422 };
+  }
+  if (!response.ok) throw new Error(`GET /api/compare returned ${response.status}`);
+  return response.json();
+}

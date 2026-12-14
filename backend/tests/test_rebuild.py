@@ -223,6 +223,25 @@ def test_ac44_funds_and_bonds_are_told_from_companies_by_name(name, kept, tmp_pa
     assert ("AAPL" in rebuild.listed_stocks()) == kept
 
 
+@pytest.mark.parametrize(
+    ("listed", "name"),
+    [
+        ("Apple Inc. - Common Stock", "Apple Inc."),
+        ("Alphabet Inc. - Class C Capital Stock", "Alphabet Inc."),
+        ("Berkshire Hathaway Inc. New Common Stock", "Berkshire Hathaway Inc."),
+        ("Coca-Cola Company (The) Common Stock", "Coca-Cola Company"),
+        ("Lennar Corporation Class B", "Lennar Corporation"),
+        ("Garmin Ltd. Common Stock (Switzerland)", "Garmin Ltd."),
+        ("ASML Holding N.V. - New York Registry Shares", "ASML Holding N.V."),
+        ("SLB Limited Common Shares", "SLB Limited"),
+        ("Visa Inc.", "Visa Inc."),
+        ("Dogness (International) Corp. - Common Stock", "Dogness (International) Corp."),
+    ],
+)
+def test_companies_are_named_without_their_kind_of_stock(listed, name):
+    assert rebuild.company_name(listed) == name
+
+
 def test_ac23_a_missing_stock_list_is_named(tmp_path, monkeypatch):
     monkeypatch.setattr(rebuild, "LISTS_URL", tmp_path.as_uri())
     with pytest.raises(SourceError, match="nasdaqlisted.txt"):
@@ -255,6 +274,21 @@ def test_ac23_prices_count_as_failed_below_90_percent(monkeypatch):
     monkeypatch.setattr(rebuild.yf, "download", fake_yahoo(missing=51))
     with pytest.raises(SourceError, match="449 of 500"):
         rebuild.download_prices(tickers)
+
+
+def test_an_adjusted_price_below_zero_counts_as_missing(monkeypatch):
+    # Yahoo takes later dividends off earlier prices, and some companies have paid out more in one
+    # go than their shares cost.
+    def download(tickers, **_):
+        data = fake_yahoo(missing=0)(tickers)
+        data.loc["2013-01-01", ("Adj Close", "S0")] = -12.5
+        data.loc["2013-01-02", ("Adj Close", "S0")] = 0
+        return data
+
+    monkeypatch.setattr(rebuild.yf, "download", download)
+    prices = rebuild.download_prices(["S0", "S1"])
+    assert prices.adjusted["S0"].isna().tolist() == [True, True, False]
+    assert prices.adjusted["S1"].notna().all() and prices.close.notna().all(axis=None)
 
 
 def test_ac23_an_error_from_yahoo_counts_as_failed(monkeypatch):

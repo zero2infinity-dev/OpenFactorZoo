@@ -26,6 +26,12 @@ NOT_COMMON_STOCK = (
     r"franklin|gabelli|gamco|invesco|john hancock|nuveen|royce)\b"
     r".*\b(?:trust|beneficial|investors|portfolio|opp)\b"
 )
+# Where a listed name stops naming the company, such as " - Common Stock" or " Class B".
+KIND_OF_STOCK = (
+    r"(?i) - |,? (?:new )?(?:class|series) [a-z]\b|"
+    r"\s*\b(?:(?:new|registered|subordinate) )*(?:common|ordinary|capital|registry|voting)\s+"
+    r"(?:stock|shares?)\b| shares of beneficial| common\b"
+)
 
 FIRST_MONTH = "2013-01"
 # 12-month momentum needs the 11 monthly returns before December 2012, so prices from the month
@@ -53,8 +59,14 @@ class Rebuild:
     error: SourceError | None = None  # why some factors, or all of them, are absent
 
 
-def listed_stocks() -> list[str]:
-    """Yahoo's tickers for the common stocks listed on NYSE, Nasdaq and NYSE American today."""
+def company_name(listed: str) -> str:
+    """A listed name without its kind of stock or a note in brackets at the end."""
+    name = re.split(KIND_OF_STOCK, listed)[0]
+    return re.sub(r"\s*\([^)]*\)$", "", name.strip()).strip(" ,")
+
+
+def listed_companies() -> dict[str, str]:
+    """Yahoo's tickers and names for the common stocks on NYSE, Nasdaq and NYSE American today."""
 
     def read(file: str) -> pd.DataFrame:
         # There is a real ticker called NA.
@@ -72,16 +84,21 @@ def listed_stocks() -> list[str]:
         & ~stocks["ticker"].str.contains("$", regex=False)
         & ~stocks["Security Name"].str.contains(NOT_COMMON_STOCK)
     ]
-    return sorted(set(stocks["ticker"].str.replace(".", "-")))
+    names = stocks["Security Name"].map(company_name)
+    return dict(sorted(zip(stocks["ticker"].str.replace(".", "-"), names, strict=True)))
 
 
-def download_prices(tickers: list[str]) -> Prices:
+def listed_stocks() -> list[str]:
+    return list(listed_companies())
+
+
+def download_prices(tickers: list[str], start: str = FIRST_PRICE) -> Prices:
     batches = []
     for i in range(0, len(tickers), BATCH):
         try:
             data = yf.download(
                 tickers[i : i + BATCH],
-                start=FIRST_PRICE,
+                start=start,
                 auto_adjust=False,
                 actions=True,
                 progress=False,
@@ -99,13 +116,16 @@ def download_prices(tickers: list[str]) -> Prices:
         ticker: [(day.date(), ratio) for day, ratio in ratios[ratios > 0].items()]
         for ticker, ratios in data["Stock Splits"][close.columns].items()
     }
-    return Prices(data["Adj Close"][close.columns], close, splits)
+    adjusted = data["Adj Close"][close.columns]
+    # Taking off a dividend bigger than the price leaves less than nothing, which isn't a price.
+    return Prices(adjusted.where(adjusted > 0), close, splits)
 
 
-def monthly_returns(prices: pd.DataFrame) -> pd.DataFrame:
+def monthly_returns(prices: pd.DataFrame, day_months=None) -> pd.DataFrame:
     """Each stock's return in each month, as a fraction, from one month's last price to the next."""
-    month_ends = prices.groupby(prices.index.to_period("M")).last()
-    return month_ends.pct_change(fill_method=None).clip(upper=MAX_GAIN)
+    if day_months is None:
+        day_months = prices.index.to_period("M")
+    return prices.groupby(day_months).last().pct_change(fill_method=None).clip(upper=MAX_GAIN)
 
 
 def changes_shares(ratio: float) -> bool:
@@ -120,13 +140,14 @@ def changes_shares(ratio: float) -> bool:
 class Market:
     """What the signals are worked out from, with a row for each month and a column for each stock.
 
-    The figures that need company accounts are there only after `add_accounts`.
+    Months are calendar months, unless `day_months` gives the one that each day belongs to. The
+    figures that need company accounts are there only after `add_accounts`.
     """
 
-    def __init__(self, prices: Prices):
+    def __init__(self, prices: Prices, day_months=None):
         self.daily = prices.adjusted.pct_change(fill_method=None)
-        self.day_months = prices.close.index.to_period("M")
-        self.returns = monthly_returns(prices.adjusted)
+        self.day_months = prices.close.index.to_period("M") if day_months is None else day_months
+        self.returns = monthly_returns(prices.adjusted, self.day_months)
         self.close = prices.close.groupby(self.day_months).last()
         days = prices.close.index.to_series().groupby(self.day_months).last()
         self.last_days = [day.date() for day in days]

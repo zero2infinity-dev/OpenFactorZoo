@@ -44,6 +44,24 @@ CREATE TABLE IF NOT EXISTS refreshes (
     data_release TEXT NOT NULL,
     data_through TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS stocks (
+    ticker TEXT PRIMARY KEY,
+    company TEXT NOT NULL,
+    price REAL NOT NULL,
+    market_value REAL
+);
+CREATE TABLE IF NOT EXISTS scores (
+    ticker TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    raw_value REAL NOT NULL,
+    score REAL NOT NULL,
+    PRIMARY KEY (ticker, slug)
+);
+CREATE TABLE IF NOT EXISTS score_runs (
+    id INTEGER PRIMARY KEY,
+    finished_at TEXT NOT NULL,
+    price_date TEXT NOT NULL
+);
 """
 
 

@@ -18,3 +18,23 @@ export const monthName = (month: string) =>
   });
 
 export const capitalise = (word: string) => word[0].toUpperCase() + word.slice(1);
+
+/** "2026-12-11" -> "11 December 2026" */
+export const dayName = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });
+
+/** 1234.5 -> "$1,234.50" */
+export const price = (dollars: number) =>
+  dollars.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+/** A stock's own figure on a factor: "12.3%", "0.35" or "$3.1T". */
+export function figure(value: number, unit: "percent" | "ratio" | "dollars" | null) {
+  if (unit === "percent") return `${(value * 100).toFixed(1)}%`;
+  if (unit === "ratio") return value.toFixed(2);
+  return value.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    maximumFractionDigits: 1,
+  });
+}

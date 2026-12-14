@@ -1,9 +1,11 @@
+import Compare from "./Compare";
 import FactorPage from "./FactorPage";
 import Method from "./Method";
 import Scoreboard from "./Scoreboard";
 
 const LINKS = [
   ["/", "All factors"],
+  ["/compare", "Compare"],
   ["/method", "Method"],
 ];
 
@@ -25,6 +27,8 @@ export default function App() {
           <FactorPage slug={factor[1]} />
         ) : path === "/method" ? (
           <Method />
+        ) : path === "/compare" ? (
+          <Compare />
         ) : (
           <Scoreboard />
         )}
