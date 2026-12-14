@@ -43,6 +43,9 @@ MAX_GAIN = 3.0  # 300% in a month; some of Yahoo's prices are plainly wrong
 # A company's value in terms of its total assets. More means that a price or share count is wrong.
 # Without total assets there is no telling, so the company has no value.
 MAX_VALUE = 50
+# Too little for a company listed on these exchanges. It mostly means that the share count is out of
+# date after a merger or a large reverse split.
+MIN_VALUE = 1e6  # dollars
 
 
 @dataclass
@@ -174,7 +177,7 @@ class Market:
         }
         # The counts are in today's shares, so turn them back into the shares of the time.
         value = self.price * self.figures["shares"] / self.shares_since
-        value = value.where(value <= MAX_VALUE * self.figures["assets"])
+        value = value.where((value >= MIN_VALUE) & (value <= MAX_VALUE * self.figures["assets"]))
         # A count covers every class of shares, sometimes in terms of the dearest one, as with
         # Berkshire Hathaway. So each class has the highest value of any, and they split its weight.
         company = [known.companies.get(stock, stock) for stock in value.columns]

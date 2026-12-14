@@ -1,7 +1,7 @@
 """Ten made-up stocks to score, behind copies of the stock lists, Yahoo and the SEC's files.
 
 Every price stands still at 100 until Wednesday 19 June 2013 and every company files the same
-accounts, apart from what each test changes. Each company is then worth 10,000.
+accounts, in thousands, apart from what each test changes. Each company is then worth $10 million.
 """
 
 from collections.abc import Callable
@@ -11,7 +11,7 @@ import pandas as pd
 
 from app import accounts, rebuild
 from app.db import connect
-from tests.fixtures.made_up_sec import filing, write_sec
+from tests.fixtures.made_up_sec import filing, in_thousands, write_sec
 
 TICKERS = ["ASH", "BAY", "BOX", "ELM", "FIR", "GUM", "IVY", "OAK", "PEA", "YEW-B"]
 PRICE_DATE = "2013-06-19"
@@ -30,12 +30,15 @@ DEFAULTS = {
 
 
 def company(**changes) -> list[list[dict]]:
-    """Accounts for 2012 and the first quarter of 2013, as the SEC would have them."""
+    """Accounts for 2012 and the first quarter of 2013, as the SEC would have them.
+
+    `changes` are in thousands.
+    """
     assert changes.keys() <= DEFAULTS.keys()
     c = DEFAULTS | changes
     count = "EntityCommonStockSharesOutstanding"
     year = ("2012-01-01", "2012-12-31")
-    return [
+    filings = [
         filing("10-Q", "2011-12-20", (count, "2011-12-10", c["shares"][0])),
         filing(
             "10-K",
@@ -53,6 +56,7 @@ def company(**changes) -> list[list[dict]]:
         ),
         filing("10-Q", "2013-05-06", ("NetIncomeLoss", "2013-01-01", "2013-03-31", c["income"])),
     ]
+    return in_thousands(filings)
 
 
 def flat_prices(tickers: list[str] = TICKERS) -> pd.DataFrame:

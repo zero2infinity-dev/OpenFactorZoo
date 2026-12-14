@@ -26,6 +26,10 @@ def filing(form: str, filed: str, *facts: tuple) -> list[dict]:
     ]
 
 
+def in_thousands(filings: list[list[dict]]) -> list[list[dict]]:
+    return [[fact | {"val": 1000 * fact["val"]} for fact in one] for one in filings]
+
+
 def company_facts(cik: int, filings: list[list[dict]]) -> dict:
     sections: dict = {"dei": {}, "us-gaap": {}}
     for fact in (f for one in filings for f in one):

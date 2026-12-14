@@ -122,9 +122,19 @@ def test_each_run_replaces_the_stocks_and_scores(run):
 def test_ac29_stocks_have_their_name_price_and_market_value(run):
     run(moved(OAK={PRICE_DATE: 50}), books={"ASH": {"assets": (1000, 199)}})
     by_ticker = {r[0]: r[1:] for r in rows("stocks")}
-    assert by_ticker["OAK"] == ("Oak Inc.", 150, 15_000)
+    assert by_ticker["OAK"] == ("Oak Inc.", 150, 15e6)
     # More than 50 times its total assets, so we don't believe its value (AC-43).
     assert by_ticker["ASH"] == ("Ash Inc.", 100, None)
+
+
+def test_ac45_a_value_below_1_million_gives_no_value_scores(run):
+    result = run(books={"OAK": {"shares": (9, 9)}, "ELM": {"shares": (10, 10)}})
+    with connect() as conn:
+        values = dict(conn.execute("SELECT ticker, market_value FROM stocks").fetchall())
+    assert (values["OAK"], values["ELM"]) == (None, 1e6)
+    for slug in ("BMdec", "SP", "Size"):
+        assert "OAK" not in result[slug] and "ELM" in result[slug]
+    assert "OAK" in result["GP"] and "OAK" in result["roaq"]
 
 
 def break_lists(folder, close, monkeypatch):
@@ -254,7 +264,7 @@ def test_figures_from_accounts_by_hand(run):
     result = {slug: by_stock["OAK"][0] for slug, by_stock in run(books=books).items()}
     assert result["BMdec"] == pytest.approx(700 / 12_000)
     assert result["SP"] == pytest.approx(2000 / 12_000)
-    assert result["Size"] == 12_000
+    assert result["Size"] == 12e6
     assert result["GP"] == pytest.approx(500 / 1000)
     assert result["roaq"] == pytest.approx(50 / 1000)
     assert result["AssetGrowth"] == pytest.approx(200 / 800)
