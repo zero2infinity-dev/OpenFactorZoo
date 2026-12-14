@@ -319,7 +319,7 @@ def test_a_company_with_two_share_classes_counts_once(run, monkeypatch):
     assert run("GP", books, july(S0=8, S1=4))["2013-07"] == about((8 + 4) / 2)
 
 
-def test_a_value_above_50_times_total_assets_or_without_any_does_not_count():
+def test_ac43_a_value_above_50_times_total_assets_or_without_any_does_not_count():
     market = rebuild.Market(daily_prices({}, {}, {}))
     shares = pd.DataFrame(100.0, index=market.last_days, columns=STOCKS)  # worth 10,000
     assets = shares * 0 + 1000

@@ -235,13 +235,13 @@ def quarters(*counts: float) -> list[list[dict]]:
 
 
 @pytest.mark.parametrize("wrong", [1000 * 1000, 1000 * 1e6, 1, 31 * 1000, 1000 / 31])
-def test_a_share_count_in_the_wrong_units_is_passed_over(wrong):
+def test_ac42_a_share_count_in_the_wrong_units_is_passed_over(wrong):
     (figures,) = known_on(quarters(990, 995, 1000, wrong), "2013-02-28")
     assert figures["shares"] == 1000
 
 
 @pytest.mark.parametrize("real", [29 * 1000, 1000 / 29])
-def test_a_big_but_believable_change_in_shares_counts(real):
+def test_ac42_a_big_but_believable_change_in_shares_counts(real):
     (figures,) = known_on(quarters(1000, 1000, 1000, real), "2013-02-28")
     assert figures["shares"] == real
 
@@ -280,7 +280,7 @@ def test_total_assets_come_from_the_latest_balance_sheet_of_any_kind():
 
 
 @pytest.mark.parametrize("form", ["20-F", "20-F/A", "6-K"])
-def test_foreign_reports_count_shares_that_may_not_be_the_ones_traded_here(form):
+def test_ac42_foreign_reports_count_shares_that_may_not_be_the_ones_traded_here(form):
     foreign = filing(form, "2013-02-20", (COVER, "2012-12-31", 1000), ("Assets", "2012-12-31", 50))
     (figures,) = known_on([foreign], "2013-02-28")
     assert "shares" not in figures

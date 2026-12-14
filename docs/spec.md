@@ -1,6 +1,6 @@
 # Spec: OpenFactorZoo
 
-**Status:** Approved by the owner on 2026-12-13, including two later changes: the "last 15 years" figure and warning (AC-40), and the rebuild rules that came out of testing Yahoo's prices (AC-14, AC-20, AC-21, AC-23, AC-25 and AC-41)  
+**Status:** Approved by the owner on 2026-12-13, including two later changes: the "last 15 years" figure and warning (AC-40), and the rebuild rules that came out of testing Yahoo's prices (AC-14, AC-20, AC-21, AC-23, AC-25 and AC-41). Changed again with their approval on 2026-12-14: rules for mistakes in the SEC's files (AC-42, AC-43 and AC-44)  
 Acceptance criteria below are the test source. Changing an approved spec needs re-approval.
 
 ## Scope
@@ -52,12 +52,15 @@ The verdict uses one source for both periods, so a change of data can't look lik
 Both comparisons use the months the two sets of returns share. The averages agree if the average monthly gap between them is within two standard errors of zero.
 
 ## Our rebuild
-- **Stocks:** Common stocks listed today on NYSE, Nasdaq or NYSE American. Like Chen and Zimmermann's data, this includes foreign companies that list their shares directly, but not depositary receipts. Funds, units, warrants, preferred shares and notes are left out, judging by name.
+- **Stocks:** Common stocks listed today on NYSE, Nasdaq or NYSE American. Like Chen and Zimmermann's data, this includes foreign companies that list their shares directly, but not depositary receipts. Funds, units, warrants, preferred shares, notes and bonds are left out too, judging by name.
 - **Prices and volume:** Yahoo Finance, through `yfinance`. It has no reliable history for delisted companies. If fewer than 90% of the stocks come back, the download counts as failed.
 - **Wrong prices:** a monthly gain above 300% counts as 300%. Some of Yahoo's prices are plainly wrong, including one gain of 2,499,900% in a month. Any limit from 200% to 1,000% gave much the same correlations in the trial, so 300% is a judgement.
 - **Accounts:** the SEC's bulk company facts file. A figure counts only from the day after it was filed.
 - **Building the portfolios:** weighting, cut-off, holding period, start month and price filter come from that factor's row in `SignalDoc.csv`. A blank cut-off means the top and bottom 20%, which is the default in Chen and Zimmermann's code.
 - **Share counts:** `RealizedVol`, `MaxRet` and `GP` weight stocks by company size, so they need share counts from the SEC's accounts. Yahoo's mostly start in late 2015.
+- **Wrong share counts:** some companies filed counts 1,000 or 1,000,000 times too big. We ignore any count more than 30 times above or below the company's usual one, which is the middle one from its reports over the past 36 months. A typo smaller than that gets through.
+- **Foreign companies' share counts:** we ignore the counts in 20-F and 6-K reports. Many of these companies trade here as receipts worth several shares each, so their counts don't go with Yahoo's prices.
+- **Impossible company values:** we ignore a company value above 50 times its total assets, or with no total assets to check it against. The second part drops some large Canadian companies, about 3% of all market value.
 - **Dates:** January 2013 to the last month of the ready-made returns. Smaller companies only began filing machine-readable accounts in 2011, and several factors need two years of them.
 
 **What it can't show.** Companies that failed or were delisted are missing, so our average returns aren't reliable. In the trial, our 12-month momentum had a correlation of 0.92 with theirs, but averaged 0.27% a month against their 1.48%. That is why the rebuild never decides a verdict.
@@ -127,7 +130,8 @@ Low volatility isn't scored, because its verdict is Dead.
 | refreshes | id, finished_at, data_release, data_through | INTEGER PK, then TEXT | one row per successful refresh, time in UTC |
 | stocks | ticker | TEXT PK | one row per scored stock |
 | stocks | company | TEXT NOT NULL | |
-| stocks | price, market_value | REAL NOT NULL | US dollars, at the price date |
+| stocks | price | REAL NOT NULL | US dollars, at the price date |
+| stocks | market_value | REAL | US dollars, at the price date; NULL if the rules above leave the company without one |
 | scores | ticker, slug | TEXT, PK together | |
 | scores | raw_value, score | REAL NOT NULL | `score` is 0 to 100; a stock with no data has no row |
 | score_runs | id, finished_at, price_date | INTEGER PK, then TEXT | one row per successful `make scores` |
@@ -196,6 +200,9 @@ Every page has a footer with the data credit and "Research, not investment advic
 - **AC-26** The page of each rebuilt factor that uses company accounts shows the percentage of companies we have no prices for. It counts companies whose annual report gave a public float of at least $75 million in any year since 2012.
 - **AC-27** If `SEC_USER_AGENT` isn't set, `make refresh` doesn't contact the SEC. It says what to set, then handles the accounting rebuild as a failed source, as in AC-23.
 - **AC-41** In our rebuild, a monthly gain above 300% counts as 300%, both when choosing stocks and when adding up returns.
+- **AC-42** A share count more than 30 times above or below the company's usual one is never used, and neither is any count from a 20-F or 6-K report.
+- **AC-43** A company worth more than 50 times its total assets, or with no total assets to check against, has no market value that month, so anything that needs one leaves it out.
+- **AC-44** Funds, bonds and depositary receipts are left out by name, while companies with similar names stay in.
 
 **Comparing stocks**
 - **AC-28** `make scores` uses only factors that are Alive, rebuilt and not graded Low. If a factor's verdict changes from Alive to Weakened, the next run leaves it out.

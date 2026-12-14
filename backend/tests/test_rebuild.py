@@ -216,7 +216,7 @@ def test_listed_stocks_are_common_shares_on_the_three_exchanges(tmp_path, monkey
         ("ADS-TEC ENERGY PLC - Ordinary Shares", True),
     ],
 )
-def test_funds_and_bonds_are_told_from_companies_by_name(name, kept, tmp_path, monkeypatch):
+def test_ac44_funds_and_bonds_are_told_from_companies_by_name(name, kept, tmp_path, monkeypatch):
     for file, text in LISTS.items():
         (tmp_path / file).write_text(text.replace("Apple Inc. - Common Stock", name))
     monkeypatch.setattr(rebuild, "LISTS_URL", tmp_path.as_uri())
