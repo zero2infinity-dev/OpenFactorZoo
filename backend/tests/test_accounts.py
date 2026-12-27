@@ -116,6 +116,43 @@ def test_fourth_quarter_income_is_the_year_minus_the_first_three_quarters():
     assert figures["roaq"] == pytest.approx((50 - 30) / 200)
 
 
+@pytest.mark.parametrize("year_end", ["2013-09-01", "2013-09-08"])
+def test_a_last_quarter_of_16_or_17_weeks_after_three_of_12(year_end):
+    # Costco's year, which has 52 weeks or 53. AutoZone's works the same way.
+    filings = [
+        filing(
+            "10-Q",
+            "2013-06-06",
+            ("Assets", "2013-05-12", 200),
+            income("2013-02-18", "2013-05-12", 9),
+            income("2012-09-03", "2013-05-12", 30),
+        ),
+        filing(
+            "10-K",
+            "2013-10-16",
+            ("Assets", year_end, 400),
+            income("2012-09-03", year_end, 50),
+        ),
+    ]
+    (figures,) = known_on(filings, "2013-10-31")
+    assert figures["roaq"] == pytest.approx((50 - 30) / 200)
+
+
+def test_36_weeks_are_not_the_first_three_quarters_of_a_normal_year():
+    # Like a shell company that began in late January and then merged with one that has a full year.
+    filings = [
+        filing(
+            "10-Q",
+            "2012-11-05",
+            ("Assets", "2012-09-30", 200),
+            income("2012-01-24", "2012-09-30", 30),
+        ),
+        filing("10-K", "2013-02-20", ("Assets", "2012-12-31", 400), income(*YEAR_2012, 50)),
+    ]
+    (figures,) = known_on(filings, "2013-02-28")
+    assert "roaq" not in figures
+
+
 def test_ac46_a_period_that_ends_after_it_was_filed_is_a_mistake():
     # Like ONE Nuclear in 2026, whose report in May had an income for the year to December. Taking
     # nine months of losses away from that made a big profit for a quarter that hadn't happened.

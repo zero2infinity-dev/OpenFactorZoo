@@ -133,6 +133,9 @@ BALANCE = (0, 0)
 QUARTER = (80, 100)
 NINE_MONTHS = (260, 285)
 YEAR = (350, 380)
+# Some companies, such as Costco, have three quarters of 12 weeks and a last one of 16 or 17.
+LONG_QUARTER = (108, 122)
+THREE_SHORT_QUARTERS = (245, 255)
 
 YEARLY_FORMS = ("10-K", "20-F", "40-F")
 # Foreign companies' reports. Many of them trade here as receipts worth several shares each, or part
@@ -427,24 +430,27 @@ def quarterly_figures(known: Known) -> dict[str, float | None]:
     day = known.income_end
     if day is None:
         return {}
-    income = known.get(NET_INCOME, day, QUARTER)
+    income, length = known.get(NET_INCOME, day, QUARTER), QUARTER
     if income is None:
-        income = fourth_quarter_income(known, day)
-    before = known.assets_before(day, QUARTER)
+        income, length = fourth_quarter(known, day)
+    before = known.assets_before(day, length)
     if income is None or before is None or known.get(ASSETS, before) < MIN_ASSETS:
         return {}
     return {"roaq": income / known.get(ASSETS, before)}
 
 
-def fourth_quarter_income(known: Known, day: date) -> float | None:
-    """The full year minus its first three quarters."""
+def fourth_quarter(known: Known, day: date) -> tuple[float | None, tuple[int, int]]:
+    """Its income, which is the full year minus the first three quarters, and its length."""
     for tag in NET_INCOME:
         year = known.get([tag], day, YEAR)
-        for days in range(QUARTER[0], QUARTER[1] + 1):
-            nine_months = known.get([tag], day - timedelta(days=days), NINE_MONTHS)
-            if year is not None and nine_months is not None:
-                return year - nine_months
-    return None
+        if year is None:
+            continue
+        for length, rest in ((QUARTER, NINE_MONTHS), (LONG_QUARTER, THREE_SHORT_QUARTERS)):
+            for days in range(length[0], length[1] + 1):
+                three_quarters = known.get([tag], day - timedelta(days=days), rest)
+                if three_quarters is not None:
+                    return year - three_quarters, length
+    return None, QUARTER
 
 
 def share_figures(known: Known, day: date) -> dict[str, float]:
