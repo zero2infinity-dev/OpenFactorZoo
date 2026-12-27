@@ -256,7 +256,7 @@ def test_figures_from_accounts_by_hand(run):
             "sales": 2000,
             "costs": 1500,
             "income": 50,
-            "assets": (800, 1000),
+            "assets": (1600, 2000),
             "current_assets": (300, 390),
             "shares": (100, 120),
         }
@@ -265,10 +265,10 @@ def test_figures_from_accounts_by_hand(run):
     assert result["BMdec"] == pytest.approx(700 / 12_000)
     assert result["SP"] == pytest.approx(2000 / 12_000)
     assert result["Size"] == 12e6
-    assert result["GP"] == pytest.approx(500 / 1000)
-    assert result["roaq"] == pytest.approx(50 / 1000)
-    assert result["AssetGrowth"] == pytest.approx(200 / 800)
-    assert result["Accruals"] == pytest.approx(90 / 900)
+    assert result["GP"] == pytest.approx(500 / 2000)
+    assert result["roaq"] == pytest.approx(50 / 2000)
+    assert result["AssetGrowth"] == pytest.approx(400 / 1600)
+    assert result["Accruals"] == pytest.approx(90 / 1800)
     assert result["ShareIss1Y"] == pytest.approx(0.2)
 
 

@@ -157,7 +157,9 @@ function Scores({
         </table>
       </div>
       {/* Missing data comes first, because it depends on the stocks chosen. */}
-      <LeftOut factors={[...scored, ...factors.filter((f) => !f.figure)]} />
+      <LeftOut
+        factors={[...factors.filter((f) => f.figure), ...factors.filter((f) => !f.figure)]}
+      />
     </>
   );
 }

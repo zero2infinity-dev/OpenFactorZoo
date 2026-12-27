@@ -6,11 +6,29 @@ import pytest
 
 from app import accounts
 from app.sources import SourceError
-from tests.fixtures.made_up_sec import FACTS_FILE, TICKERS_FILE, company_facts, filing, write_sec
+from tests.fixtures.made_up_sec import (
+    FACTS_FILE,
+    INDUSTRIES_PAGE,
+    SHARE_TAGS,
+    TICKERS_FILE,
+    company_facts,
+    write_sec,
+)
+from tests.fixtures.made_up_sec import filing as filing_in_dollars
+
+MILLION = 1e6
 
 
 def day(text: str) -> date:
     return date.fromisoformat(text)
+
+
+def filing(form: str, filed: str, *facts: tuple) -> list[dict]:
+    """Dollar figures are in millions, so that companies are big enough to count (AC-47)."""
+    return [
+        fact if fact["tag"] in SHARE_TAGS else fact | {"val": fact["val"] * MILLION}
+        for fact in filing_in_dollars(form, filed, *facts)
+    ]
 
 
 def known_on(filings: list[list[dict]], *days: str, splits=()) -> list[dict]:
@@ -98,6 +116,31 @@ def test_fourth_quarter_income_is_the_year_minus_the_first_three_quarters():
     assert figures["roaq"] == pytest.approx((50 - 30) / 200)
 
 
+def test_ac46_a_period_that_ends_after_it_was_filed_is_a_mistake():
+    # Like ONE Nuclear in 2026, whose report in May had an income for the year to December. Taking
+    # nine months of losses away from that made a big profit for a quarter that hadn't happened.
+    may = filing(
+        "10-Q",
+        "2013-05-06",
+        ("Assets", "2012-12-31", 100),
+        ("Assets", "2013-03-31", 100),
+        ("Assets", "2013-12-31", 7),
+        income("2013-01-01", "2013-03-31", -5),
+        income("2013-01-01", "2013-12-31", 1),
+    )
+    november = filing(
+        "10-Q",
+        "2013-11-05",
+        ("Assets", "2013-06-30", 200),
+        ("Assets", "2013-09-30", 300),
+        income("2013-07-01", "2013-09-30", -20),
+        income("2013-01-01", "2013-09-30", -30),
+    )
+    first, latest = known_on([may, november], "2013-05-31", "2013-11-29")
+    assert (first["roaq"], first["assets"]) == (pytest.approx(-0.05), 100 * MILLION)
+    assert (latest["roaq"], latest["assets"]) == (pytest.approx(-0.10), 300 * MILLION)
+
+
 def test_accruals_by_hand():
     filings = [
         report(
@@ -157,7 +200,7 @@ def test_accruals_need_current_assets_in_both_years_or_neither():
 )
 def test_book_equity_uses_the_best_figure_there_is(balances, expected):
     (figures,) = known_on([report(2012, "2013-02-20", Assets=1000, **balances)], "2013-06-28")
-    assert figures.get("book_equity") == expected
+    assert figures.get("book_equity") == (expected and expected * MILLION)
 
 
 YEAR_2012 = ("2012-01-01", "2012-12-31")
@@ -178,8 +221,35 @@ def test_sales_and_gross_profit_use_the_best_figures_there_are(flows, sales, gro
     facts = [(tag, *YEAR_2012, value) for tag, value in flows.items()]
     filings = [filing("10-K", "2013-02-20", ("Assets", "2012-12-31", 1000), *facts)]
     (figures,) = known_on(filings, "2013-06-28")
-    assert figures.get("sales") == sales
+    assert figures.get("sales") == (sales and sales * MILLION)
     assert figures.get("gross_profitability") == (gross and pytest.approx(gross))
+
+
+@pytest.mark.parametrize(("smallest", "counts"), [(1, True), (0.999999, False)])
+def test_ac47_total_assets_below_1_million_are_never_divided_by(smallest, counts):
+    ratios = {"gross_profitability", "asset_growth", "accruals"}
+
+    def yearly(before: float, now: float) -> dict:
+        balances = report(2012, "2013-02-20", Assets=(before, now), StockholdersEquity=2)
+        flows = [("Revenues", *YEAR_2012, 8), ("CostOfRevenue", *YEAR_2012, 5)]
+        return known_on([balances, filing("10-K", "2013-02-20", *flows)], "2013-06-28")[0]
+
+    shrank, grew = yearly(5, smallest), yearly(smallest, 5)
+    assert ratios & shrank.keys() == (ratios if counts else set())
+    assert ratios & grew.keys() == (ratios if counts else {"gross_profitability"})
+    # These don't divide by total assets, so they still count.
+    assert (shrank["sales"], shrank["book_equity"]) == (8 * MILLION, 2 * MILLION)
+    assert shrank["assets"] == smallest * MILLION
+
+    quarter = filing(
+        "10-Q",
+        "2013-05-05",
+        ("Assets", "2012-12-31", smallest),
+        ("Assets", "2013-03-31", 5),
+        income("2013-01-01", "2013-03-31", 4),
+    )
+    (quarterly,) = known_on([quarter], "2013-06-28")
+    assert ("roaq" in quarterly) == counts
 
 
 COVER, BALANCE, AVERAGE = accounts.SHARES
@@ -273,7 +343,7 @@ def test_total_assets_come_from_the_latest_balance_sheet_of_any_kind():
         filing("10-Q", "2013-05-06", ("Assets", "2013-03-31", 1200)),
     ]
     yearly, quarterly, old = known_on(filings, "2013-02-28", "2013-05-31", "2014-10-31")
-    assert (yearly["assets"], quarterly["assets"]) == (1000, 1200)
+    assert (yearly["assets"], quarterly["assets"]) == (1000 * MILLION, 1200 * MILLION)
     # Growth still comes from the two year ends.
     assert yearly["asset_growth"] == quarterly["asset_growth"] == pytest.approx(0.25)
     assert "assets" not in old
@@ -284,7 +354,7 @@ def test_ac42_foreign_reports_count_shares_that_may_not_be_the_ones_traded_here(
     foreign = filing(form, "2013-02-20", (COVER, "2012-12-31", 1000), ("Assets", "2012-12-31", 50))
     (figures,) = known_on([foreign], "2013-02-28")
     assert "shares" not in figures
-    assert figures["assets"] == 50  # the dollars are still good
+    assert figures["assets"] == 50 * MILLION  # the dollars are still good
 
 
 @pytest.fixture
@@ -309,21 +379,20 @@ def test_ac26_missing_companies_are_large_ones_without_prices(sec):
             for form, year, value in floats
         ]
 
-    million = 1e6
     write_sec(
         sec,
         {
-            "PRICED": with_float(("10-K", 2012, 75 * million)),
-            "NOPRICE": with_float(("10-K", 2012, 80 * million)),
-            "SMALL": with_float(("10-K", 2012, 74 * million)),
+            "PRICED": with_float(("10-K", 2012, 75)),
+            "NOPRICE": with_float(("10-K", 2012, 80)),
+            "SMALL": with_float(("10-K", 2012, 74)),
         },
         unlisted=[
             # Large once, then small. It still counts.
-            with_float(("10-K", 2013, 900 * million), ("10-K", 2014, 1 * million)),
-            with_float(("10-K", 2011, 900 * million)),  # too long ago
-            with_float(("10-K", 2012, 10 * million)),  # never large
-            with_float(("S-1", 2015, 900 * million)),  # not an annual report
-            with_float(("10-K/A", 2020, 300 * million)),
+            with_float(("10-K", 2013, 900), ("10-K", 2014, 1)),
+            with_float(("10-K", 2011, 900)),  # too long ago
+            with_float(("10-K", 2012, 10)),  # never large
+            with_float(("S-1", 2015, 900)),  # not an annual report
+            with_float(("10-K/A", 2020, 300)),
         ],
     )
     # Four were large: PRICED, NOPRICE and two of the unlisted ones. We have prices for one.
@@ -400,13 +469,22 @@ def test_our_copy_is_used_for_seven_days(sec, tmp_path):
     assert growth() == pytest.approx(0.20)
 
 
-@pytest.mark.parametrize("content", [None, b"<html>Busy</html>"])
-def test_a_bad_download_is_named_and_not_kept(sec, tmp_path, content):
+@pytest.mark.parametrize("content", [None, b"", b"{}", b"<html>Busy</html>"])
+@pytest.mark.parametrize("file", [FACTS_FILE, TICKERS_FILE, INDUSTRIES_PAGE])
+def test_a_bad_download_is_named_and_not_kept(sec, file, content):
     write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=1000)]})
-    (sec / FACTS_FILE).unlink()
-    if content:
-        (sec / FACTS_FILE).write_bytes(content)
-    with pytest.raises(SourceError, match="companyfacts.zip"):
+    (sec / file).unlink()
+    if content is not None:
+        (sec / file).write_bytes(content)
+    with pytest.raises(SourceError, match=file.rsplit("/", 1)[-1]):
         read("A")
     write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=1000)]})
     assert "A" in read("A").figures["book_equity"]
+
+
+@pytest.mark.parametrize("file", [FACTS_FILE, TICKERS_FILE, INDUSTRIES_PAGE])
+def test_a_bad_copy_that_we_already_have_is_downloaded_again(sec, tmp_path, file):
+    write_sec(sec, {"A": [report(2012, "2013-02-20", Assets=(100, 110))]})
+    read("A")
+    (tmp_path / "db" / "sec" / file.rsplit("/", 1)[-1]).write_text("<html>Busy</html>")
+    assert read("A").figures["asset_growth"].loc[day("2013-06-28"), "A"] == pytest.approx(0.10)

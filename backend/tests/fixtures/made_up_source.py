@@ -125,10 +125,10 @@ def score_stocks(folder: Path) -> None:
     growth = {}
     for i, ticker in enumerate(TICKERS):
         close.loc["2013-06-05":, ticker] *= 1 + i / 100
-        growth[ticker] = {"assets": (1000, 950 if ticker == "OAK" else 1000 + 10 * i)}
+        growth[ticker] = {"assets": (2000, 1900 if ticker == "OAK" else 2000 + 20 * i)}
     write_market(folder, books=growth, without_accounts=["IVY"])
     use_market(folder, close)
-    accounts.download = lambda file, zipped=False: folder / file
+    accounts.download = lambda file, read: read(folder / file)
     scores.main()
 
 

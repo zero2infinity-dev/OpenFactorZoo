@@ -1,6 +1,6 @@
 # Spec: OpenFactorZoo
 
-**Status:** Approved by the owner on 2026-12-13, including two later changes: the "last 15 years" figure and warning (AC-40), and the rebuild rules that came out of testing Yahoo's prices (AC-14, AC-20, AC-21, AC-23, AC-25 and AC-41). Changed again with their approval on 2026-12-14: rules for mistakes in the SEC's files (AC-42, AC-43, AC-44 and AC-45)  
+**Status:** Approved by the owner on 2026-12-13, including two later changes: the "last 15 years" figure and warning (AC-40), and the rebuild rules that came out of testing Yahoo's prices (AC-14, AC-20, AC-21, AC-23, AC-25 and AC-41). Changed again with their approval on 2026-12-14: rules for mistakes in the SEC's files (AC-42, AC-43, AC-44 and AC-45). And on 2026-12-26: future dates and tiny total assets (AC-46 and AC-47)  
 Acceptance criteria below are the test source. Changing an approved spec needs re-approval.
 
 ## Scope
@@ -61,6 +61,8 @@ Both comparisons use the months the two sets of returns share. The averages agre
 - **Wrong share counts:** some companies filed counts 1,000 or 1,000,000 times too big. We ignore any count more than 30 times above or below the company's usual one, which is the middle one from its reports over the past 36 months. A typo smaller than that gets through.
 - **Foreign companies' share counts:** we ignore the counts in 20-F and 6-K reports. Many of these companies trade here as receipts worth several shares each, so their counts don't go with Yahoo's prices.
 - **Impossible company values:** we ignore a company value above 50 times its total assets, or with no total assets to check it against. The second part drops some large Canadian companies, about 3% of all market value. We also ignore any value below $1 million, which is too small for a company listed on these exchanges. It mostly means the share count is out of date after a merger or a large reverse split.
+- **Future dates:** we ignore a dollar figure for a period that ends after its report was filed, because it must be a mistake. One company's report in May gave an income for the year to December.
+- **Tiny total assets:** `GP`, `roaq`, `AssetGrowth` and `Accruals` divide by total assets, and we never use a total below $1 million for that. Those mostly come from shell companies and new listings, where a small profit or loss can look like thousands of percent. This applies to stock scores too. The limit is the same as for company values, and is a judgement.
 - **Dates:** January 2013 to the last month of the ready-made returns. Smaller companies only began filing machine-readable accounts in 2011, and several factors need two years of them.
 
 **What it can't show.** Companies that failed or were delisted are missing, so our average returns aren't reliable. In the trial, our 12-month momentum had a correlation of 0.92 with theirs, but averaged 0.27% a month against their 1.48%. That is why the rebuild never decides a verdict.
@@ -204,6 +206,8 @@ Every page has a footer with the data credit and "Research, not investment advic
 - **AC-43** A company worth more than 50 times its total assets, or with no total assets to check against, has no market value that month, so anything that needs one leaves it out.
 - **AC-44** Funds, bonds and depositary receipts are left out by name, while companies with similar names stay in.
 - **AC-45** A company value below $1 million is never used, in our rebuild or in stock scores. A value of exactly $1 million is.
+- **AC-46** A dollar figure for a period that ends after its report was filed is never used.
+- **AC-47** Total assets below $1 million are never used to work out return on assets, gross profitability, asset growth or accruals. Exactly $1 million is.
 
 **Comparing stocks**
 - **AC-28** `make scores` uses only factors that are Alive, rebuilt and not graded Low. If a factor's verdict changes from Alive to Weakened, the next run leaves it out.

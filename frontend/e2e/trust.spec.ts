@@ -44,6 +44,8 @@ test("AC-17 method page states the rules, the picks and their limits", async ({ 
     "30 times",
     "50 times",
     "$1 million",
+    "less than $1 million of them",
+    "ended after the report was filed",
     // Luck
     "1 in 50",
     // How the 50 were picked, and which way that leans

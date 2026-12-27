@@ -67,6 +67,23 @@ test("AC-33 missing data is shown, and too little of it means no combined score"
   );
 });
 
+test("a factor that none of the stocks has data for is listed as left out", async ({ page }) => {
+  // Only IVY has no accounts, so take ASH's away too. See test_compare_api.py for the wording.
+  await page.route("**/api/compare?*", async (route) => {
+    const comparison = await (await route.fetch()).json();
+    for (const stock of comparison.stocks) delete stock.scores.AssetGrowth;
+    const growth = comparison.factors.find((f: { slug: string }) => f.slug === "AssetGrowth");
+    growth.left_out = "No data for IVY or ASH";
+    await route.fulfill({ json: comparison });
+  });
+  await page.goto("/compare?tickers=IVY,ASH");
+  await expect(row(page, /^Avoiding lottery stocks/)).toBeVisible();
+  await expect(row(page, /^Low asset growth/)).toHaveCount(0);
+  await expect(page.locator("main").getByRole("listitem").first()).toHaveText(
+    "No data for IVY or ASH: Low asset growth.",
+  );
+});
+
 test("the page lists the factors it leaves out and why", async ({ page }) => {
   await page.goto("/compare?tickers=ASH,BAY");
   const reason = (text: string) => page.getByRole("listitem").filter({ hasText: text });

@@ -92,6 +92,12 @@ def test_ac33_a_factor_one_stock_lacks_is_left_out_for_all(compare):
     assert sp["used"] is False and sp["left_out"] == "No data for AAA"
 
 
+def test_a_factor_that_no_chosen_stock_has_data_for_names_them_all(compare):
+    save_scores({"AAA": (90, None, 40, 60), "BBB": (20, None, 80, 20), "CCC": SCORES["AAA"]})
+    (sp,) = [f for f in compare("AAA,BBB").json()["factors"] if f["slug"] == "SP"]
+    assert sp["used"] is False and sp["left_out"] == "No data for AAA or BBB"
+
+
 def test_ac33_fewer_than_three_groups_gives_no_combined_score(compare):
     save_scores({"AAA": (90, 70, None, 60), "BBB": (20, 30, 80, 20)})
     body = compare("BBB,AAA").json()

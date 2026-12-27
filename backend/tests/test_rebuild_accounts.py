@@ -211,7 +211,7 @@ def test_ac25_roaq_by_hand(run):
 
 
 def test_ac25_asset_growth_by_hand(run):
-    books = {"S0": {"assets": (1000, 900)}, "S1": {"assets": (1000, 1500)}}
+    books = {"S0": {"assets": (2000, 1800)}, "S1": {"assets": (1000, 1500)}}
     assert run("AssetGrowth", books, july(S0=2, S1=-3))["2013-07"] == about(2 - -3)
 
 
@@ -291,7 +291,7 @@ def test_spin_offs_do_not_change_the_number_of_shares(ratio):
 def test_ac24_accounts_filed_on_the_last_trading_day_are_too_late(run, filed, expected):
     # Stocks are chosen at the end of Friday 28 June. Without S0's accounts, the stocks whose
     # assets stayed level are the best there are.
-    books = {"S0": {"assets": (1000, 900), "filed": filed}, "S1": {"assets": (1000, 1500)}}
+    books = {"S0": {"assets": (2000, 1800), "filed": filed}, "S1": {"assets": (1000, 1500)}}
     assert run("AssetGrowth", books, july(S0=2, S1=-3))["2013-07"] == about(expected)
 
 
@@ -362,6 +362,22 @@ def test_ac27_without_a_contact_only_the_price_factors_are_rebuilt(run, monkeypa
     assert set(result.returns) == {"Mom12m", "Mom6m", "STreversal"}
     assert result.missing_pct == {}
     assert "SEC_USER_AGENT" in str(result.error)
+
+
+@pytest.mark.parametrize(
+    ("step", "kept"),
+    [("download_prices", set()), ("read_accounts", {"Mom12m", "Mom6m", "STreversal"})],
+)
+def test_ac23_a_failure_nobody_expected_does_not_stop_the_refresh(run, monkeypatch, step, kept):
+    def broken(*_):
+        raise KeyError("Exchange")  # as if a file came with new column names
+
+    monkeypatch.setattr(rebuild, "listed_stocks", lambda: STOCKS)
+    monkeypatch.setattr(rebuild, "download_prices", lambda tickers: daily_prices({}, {}, {}))
+    monkeypatch.setattr(rebuild if step == "download_prices" else accounts, step, broken)
+    result = rebuild.rebuild_factors(DOC, "2013-08")
+    assert set(result.returns) == kept
+    assert str(result.error) == "unexpected KeyError: 'Exchange'"
 
 
 def test_ac26_the_missing_share_goes_with_factors_that_use_accounts(run, monkeypatch, tmp_path):

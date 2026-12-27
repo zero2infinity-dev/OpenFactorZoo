@@ -5,6 +5,7 @@ other, and hold for as long as the paper did. It never decides a verdict.
 """
 
 import re
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -289,4 +290,7 @@ def rebuild_factors(doc: pd.DataFrame, last_month: str) -> Rebuild:
         result.missing_pct = dict.fromkeys(ACCOUNT_SIGNALS, known.missing_pct)
     except SourceError as e:
         result.error = e
+    except Exception as e:  # such as a file with a new layout. The verdicts must still be saved
+        traceback.print_exc()
+        result.error = SourceError(f"unexpected {type(e).__name__}: {e}")
     return result

@@ -13,14 +13,14 @@ import time
 import zipfile
 from calendar import monthrange
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from io import TextIOWrapper
 from math import prod
 from pathlib import Path
 from statistics import median
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -140,12 +140,16 @@ YEARLY_FORMS = ("10-K", "20-F", "40-F")
 NO_SHARE_COUNTS = ("20-F", "6-K")
 LARGE_FLOAT = 75e6  # dollars of shares in public hands
 LARGE_SINCE = 2012
+# Never divide by total assets below this. They mostly come from shell companies and new listings,
+# where a small profit or loss would look enormous.
+MIN_ASSETS = 1e6  # dollars
 
 # Some counts are filed in the wrong units, 1,000 or 1,000,000 times too big or too small.
 USUAL_MONTHS = 36
 MOST_UNUSUAL = 30  # times the usual count, or less than one part in 30 of it
 
 Split = tuple[date, float]
+T = TypeVar("T")
 
 
 class Fact(NamedTuple):
@@ -177,26 +181,48 @@ def contact() -> str:
     return agent
 
 
-def download(file: str, zipped: bool = False) -> Path:
-    """Our copy of one of the SEC's files, downloaded again if it is more than a week old."""
+def download(file: str, read: Callable[[Path], T]) -> T:
+    """What `read` makes of our copy of one of the SEC's files.
+
+    It is downloaded again if it is more than a week old, or if `read` raises an error, which means
+    that it isn't the file we asked for. The SEC sometimes sends an error page instead.
+    """
     agent = contact()
     folder = Path(db_path()).parent / "sec"
     copy = folder / file.rsplit("/", 1)[-1]
     if copy.exists() and time.time() - copy.stat().st_mtime < KEEP_DAYS * 86400:
-        return copy
+        try:
+            return read(copy)
+        except Exception:  # a bad copy, so get another
+            pass
     folder.mkdir(parents=True, exist_ok=True)
     unfinished = copy.with_name(copy.name + ".part")
     try:
         request = Request(f"{SEC_URL}/{quote(file)}", headers={"User-Agent": agent})
         with urlopen(request, timeout=60) as response, unfinished.open("wb") as f:
             shutil.copyfileobj(response, f, 1024 * 1024)
-        if zipped and not zipfile.is_zipfile(unfinished):
-            raise ValueError("it isn't a zip file")
-    except Exception as e:  # network, HTTP and disk errors all mean the same thing here
+        contents = read(unfinished)
+    except Exception as e:  # network, HTTP, disk and parsing errors all mean the same thing here
         unfinished.unlink(missing_ok=True)
         raise SourceError(f"could not download {copy.name} from the SEC: {e}") from e
     unfinished.replace(copy)
-    return copy
+    return contents
+
+
+def read_tickers(file: Path) -> list[tuple[int, str]]:
+    """The number of the company behind each ticker."""
+    tickers = [(int(c["cik_str"]), c["ticker"]) for c in json.loads(file.read_text()).values()]
+    if not tickers:
+        raise ValueError("it has no tickers in it")
+    return tickers
+
+
+def read_quarters(page: Path) -> list[str]:
+    """The financial statements that the SEC's page links to, newest first."""
+    links = re.findall(r"/(files/[^\"'\s]*?(\d{4}q[1-4])\.zip)", page.read_text())
+    if not links:
+        raise ValueError("it has no links to financial statements")
+    return [file for file, _ in sorted(set(links), key=lambda link: link[1], reverse=True)]
 
 
 def non_financial_companies() -> set[int]:
@@ -205,18 +231,20 @@ def non_financial_companies() -> set[int]:
     The SEC lists the codes of the companies that filed accounts in each quarter. Some file nothing
     in a given quarter, so this reads a year of them. The newest code counts.
     """
-    links = re.findall(
-        r"/(files/[^\"'\s]*?(\d{4}q[1-4])\.zip)", download(INDUSTRIES_PAGE).read_text()
-    )
-    if not links:
-        raise SourceError("the SEC's page of financial statements has no downloads on it")
     codes: dict[int, int] = {}
-    for file, _ in sorted(set(links), key=lambda link: link[1], reverse=True)[:4]:
-        with zipfile.ZipFile(download(file, zipped=True)) as z, z.open("sub.txt") as f:
+    for file in download(INDUSTRIES_PAGE, read_quarters)[:4]:
+        with download(file, zipfile.ZipFile) as z, z.open("sub.txt") as f:
             for row in csv.DictReader(TextIOWrapper(f, "utf-8", "replace"), delimiter="\t"):
                 if row["sic"]:
                     codes.setdefault(int(row["cik"]), int(float(row["sic"])))
     return {company for company, code in codes.items() if not 6000 <= code <= 6999}
+
+
+def believable(fact: dict, unit: str) -> bool:
+    """Whether to use a fact at all. Dollar figures can't be for a period that hadn't ended yet."""
+    if unit == "USD":
+        return fact["end"] <= fact["filed"]
+    return not fact["form"].startswith(NO_SHARE_COUNTS)
 
 
 def read_facts(company: dict) -> list[Fact]:
@@ -235,7 +263,7 @@ def read_facts(company: dict) -> list[Fact]:
         for names, unit in ((MONEY, "USD"), (SHARES, "shares"))
         for tag in names
         for f in tags.get(tag, {}).get("units", {}).get(unit, [])
-        if unit == "USD" or not f["form"].startswith(NO_SHARE_COUNTS)
+        if believable(f, unit)
     ]
 
 
@@ -377,6 +405,8 @@ def yearly_figures(known: Known) -> dict[str, float | None]:
     if day is None or (assets := known.get(ASSETS, day)) is None or assets <= 0:
         return {}
     figures = {"book_equity": book_equity(known, day), "sales": sales(known, day)}
+    if assets < MIN_ASSETS:
+        return figures
 
     gross = known.get(GROSS_PROFIT, day, YEAR)
     costs = known.get(COSTS, day, YEAR)
@@ -386,7 +416,7 @@ def yearly_figures(known: Known) -> dict[str, float | None]:
         figures["gross_profitability"] = gross / assets
 
     before = known.assets_before(day, YEAR)
-    if before is not None and (assets_before := known.get(ASSETS, before)) > 0:
+    if before is not None and (assets_before := known.get(ASSETS, before)) >= MIN_ASSETS:
         figures["asset_growth"] = assets / assets_before - 1
         figures["accruals"] = accruals(known, day, before)
     return figures
@@ -401,7 +431,7 @@ def quarterly_figures(known: Known) -> dict[str, float | None]:
     if income is None:
         income = fourth_quarter_income(known, day)
     before = known.assets_before(day, QUARTER)
-    if income is None or before is None or known.get(ASSETS, before) <= 0:
+    if income is None or before is None or known.get(ASSETS, before) < MIN_ASSETS:
         return {}
     return {"roaq": income / known.get(ASSETS, before)}
 
@@ -461,14 +491,14 @@ def figures_on(
 def read_accounts(days: list[date], splits: dict[str, list[Split]]) -> Accounts:
     """Every stock's figures on each day. `splits` has an entry for each stock with prices."""
     tickers = defaultdict(list)
-    for row in json.loads(download(TICKERS_FILE).read_text()).values():
-        if row["ticker"] in splits:
-            tickers[int(row["cik_str"])].append(row["ticker"])
+    for cik, ticker in download(TICKERS_FILE, read_tickers):
+        if ticker in splits:
+            tickers[cik].append(ticker)
     non_financial = non_financial_companies()
 
     rows: dict[str, list[dict]] = {}
     large = Counter()
-    with zipfile.ZipFile(download(FACTS_FILE, zipped=True)) as z:
+    with download(FACTS_FILE, zipfile.ZipFile) as z:
         for name in z.namelist():
             company = json.loads(z.read(name))
             if "cik" not in company:

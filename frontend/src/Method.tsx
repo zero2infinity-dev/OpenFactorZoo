@@ -96,7 +96,9 @@ export default function Method() {
         Some SEC filings are wrong too, such as share counts 1,000 times too big. We ignore a count
         more than 30 times above or below what the company usually reports. We also ignore any
         company value above 50 times its total assets, or with no total assets to check it against,
-        and any below $1 million. Those limits are judgements as well.
+        and any below $1 million. Factors that divide by total assets leave out companies with less
+        than $1 million of them. Those limits are judgements as well. Dollar figures for a period
+        that ended after the report was filed don't count either.
       </p>
 
       <h2>How the 50 were picked</h2>
