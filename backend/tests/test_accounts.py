@@ -153,6 +153,53 @@ def test_36_weeks_are_not_the_first_three_quarters_of_a_normal_year():
     assert "roaq" not in figures
 
 
+@pytest.mark.parametrize("quarter_end", ["2013-05-25", "2013-06-01"])
+def test_a_first_quarter_of_16_or_17_weeks(quarter_end):
+    # Kroger's year. Albertsons's works the same way.
+    filings = [
+        filing(
+            "10-K",
+            "2013-04-02",
+            ("Assets", "2012-11-10", 100),
+            ("Assets", "2013-02-02", 200),
+            income("2012-11-11", "2013-02-02", 3),
+        ),
+        filing(
+            "10-Q",
+            "2013-06-28",
+            ("Assets", quarter_end, 400),
+            income("2013-02-03", quarter_end, 20),
+        ),
+    ]
+    before, after = known_on(filings, "2013-06-28", "2013-07-31")
+    assert before["roaq"] == pytest.approx(3 / 100)
+    assert after["roaq"] == pytest.approx(20 / 200)
+
+
+# 110, 112, 119, 120 and 121 days. None is a whole number of weeks.
+@pytest.mark.parametrize("last", ["06-19", "06-21", "06-28", "06-29", "06-30"])
+def test_part_of_a_year_that_is_about_16_weeks_is_not_a_quarter(last):
+    # Companies report one when their accounts start again, or as FedEx did in 2026, when their
+    # year changes.
+    filings = [
+        filing(
+            "10-Q",
+            "2013-04-05",
+            ("Assets", "2012-11-30", 100),
+            ("Assets", "2013-02-28", 100),
+            income("2012-12-01", "2013-02-28", 4),
+        ),
+        filing(
+            "10-Q",
+            "2013-08-05",
+            ("Assets", f"2013-{last}", 100),
+            income("2013-03-01", f"2013-{last}", 9),
+        ),
+    ]
+    (figures,) = known_on(filings, "2013-08-30")
+    assert figures["roaq"] == pytest.approx(0.04)
+
+
 TO_COMMON = "NetIncomeLossAvailableToCommonStockholdersBasic"
 NINE_MONTHS_2012 = ("2012-01-01", "2012-09-30")
 
@@ -164,6 +211,15 @@ def last_quarter_of_2012(nine_months: list[tuple], year: list[tuple]) -> dict:
         filing("10-K", "2013-02-20", ("Assets", "2012-12-31", 400), *year),
     ]
     return known_on(filings, "2013-02-28")[0]
+
+
+def test_part_of_a_year_never_replaces_its_last_quarter():
+    # Like a company that was taken over in September, so its accounts start again there.
+    figures = last_quarter_of_2012(
+        [("Assets", "2012-09-11", 100), income(*NINE_MONTHS_2012, 30)],
+        [income(*YEAR_2012, 50), income("2012-09-12", "2012-12-31", 25)],
+    )
+    assert figures["roaq"] == pytest.approx((50 - 30) / 200)
 
 
 def test_income_for_common_shareholders_counts_if_there_is_nothing_else():

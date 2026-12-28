@@ -140,6 +140,9 @@ YEAR = (350, 380)
 # Some companies, such as Costco, have three quarters of 12 weeks and a last one of 16 or 17.
 LONG_QUARTER = (108, 122)
 THREE_SHORT_QUARTERS = (245, 255)
+# For others, such as Kroger, the long one is the first. Any other length is part of a year that was
+# cut short, because a company changed hands or changed its year.
+WHOLE_WEEKS = ((111, 111), (118, 118))  # 16 and 17
 
 YEARLY_FORMS = ("10-K", "20-F", "40-F")
 # Foreign companies' reports. Many of them trade here as receipts worth several shares each, or part
@@ -317,7 +320,7 @@ class Known:
             if fact.yearly:
                 self.year_end = max(self.year_end or fact.end, fact.end)
         if fact.tag in NET_INCOME + INCOME_TO_COMMON:
-            if any(a <= days <= b for a, b in (QUARTER, YEAR)):
+            if any(a <= days <= b for a, b in (QUARTER, *WHOLE_WEEKS, YEAR)):
                 self.income_end = max(self.income_end or fact.end, fact.end)
 
     def get(self, tags: list[str], end: date, length=BALANCE) -> float | None:
@@ -460,6 +463,10 @@ def quarterly_income(known: Known, day: date) -> tuple[float, tuple[int, int]] |
             return income, QUARTER
         if last := fourth_quarter(known, day, [(tag, tag) for tag in tags]):
             return last
+        for weeks in WHOLE_WEEKS:
+            income = known.get(tags, day, weeks)
+            if income is not None:
+                return income, LONG_QUARTER
     # Some, such as Viatris, have one name for the year's income and another for the quarters'.
     pairs = permutations(NET_INCOME + INCOME_TO_COMMON, 2)
     return fourth_quarter(known, day, [pair for pair in pairs if known.agree(*pair)])
