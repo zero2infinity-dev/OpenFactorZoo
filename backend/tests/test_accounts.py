@@ -153,6 +153,60 @@ def test_36_weeks_are_not_the_first_three_quarters_of_a_normal_year():
     assert "roaq" not in figures
 
 
+TO_COMMON = "NetIncomeLossAvailableToCommonStockholdersBasic"
+NINE_MONTHS_2012 = ("2012-01-01", "2012-09-30")
+
+
+def last_quarter_of_2012(nine_months: list[tuple], year: list[tuple]) -> dict:
+    """The figures after a third quarter and an annual report with these incomes."""
+    filings = [
+        filing("10-Q", "2012-11-05", ("Assets", "2012-09-30", 200), *nine_months),
+        filing("10-K", "2013-02-20", ("Assets", "2012-12-31", 400), *year),
+    ]
+    return known_on(filings, "2013-02-28")[0]
+
+
+def test_income_for_common_shareholders_counts_if_there_is_nothing_else():
+    # Booking has no other name for a quarter's income.
+    quarter = filing(
+        "10-Q",
+        "2013-05-05",
+        ("Assets", "2012-12-31", 100),
+        income("2013-01-01", "2013-03-31", 4, TO_COMMON),
+    )
+    (figures,) = known_on([quarter], "2013-06-28")
+    assert figures["roaq"] == pytest.approx(0.04)
+    figures = last_quarter_of_2012(
+        [income(*NINE_MONTHS_2012, 30, TO_COMMON)], [income(*YEAR_2012, 50, TO_COMMON)]
+    )
+    assert figures["roaq"] == pytest.approx((50 - 30) / 200)
+
+
+def test_income_for_common_shareholders_never_replaces_net_income():
+    # It is after preferred dividends, so it can be lower.
+    figures = last_quarter_of_2012(
+        [income(*NINE_MONTHS_2012, 30)],
+        [income(*YEAR_2012, 50), income("2012-10-01", "2012-12-31", 14, TO_COMMON)],
+    )
+    assert figures["roaq"] == pytest.approx((50 - 30) / 200)
+
+
+@pytest.mark.parametrize(("half_year", "counts"), [(20, True), (20.1, True), (17, False)])
+def test_the_year_and_its_quarters_can_have_different_names_that_mean_the_same(half_year, counts):
+    # Viatris calls a quarter's income one thing and the year's another. Taking one from the other
+    # is right only if they have never been different, as they are with preferred dividends.
+    half = ("2012-01-01", "2012-06-30")
+    figures = last_quarter_of_2012(
+        [
+            income(*half, 20, "ProfitLoss"),
+            income(*half, half_year, TO_COMMON),
+            income(*NINE_MONTHS_2012, 30, TO_COMMON),
+        ],
+        [income(*YEAR_2012, 50, "ProfitLoss")],
+    )
+    assert figures.get("roaq") == (pytest.approx((50 - 30) / 200) if counts else None)
+
+
 def test_ac46_a_period_that_ends_after_it_was_filed_is_a_mistake():
     # Like ONE Nuclear in 2026, whose report in May had an income for the year to December. Taking
     # nine months of losses away from that made a big profit for a quarter that hadn't happened.

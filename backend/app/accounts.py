@@ -17,7 +17,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from io import TextIOWrapper
-from math import prod
+from itertools import permutations
+from math import isclose, prod
 from pathlib import Path
 from statistics import median
 from typing import NamedTuple, TypeVar
@@ -94,6 +95,8 @@ COSTS = [
 ]
 GROSS_PROFIT = ["GrossProfit"]
 NET_INCOME = ["NetIncomeLoss", "ProfitLoss"]
+# After preferred dividends, so only for companies that give nothing else, such as Booking
+INCOME_TO_COMMON = ["NetIncomeLossAvailableToCommonStockholdersBasic"]
 PUBLIC_FLOAT = "EntityPublicFloat"
 # The cover page, the balance sheet, then the average in the income statement. Companies with two
 # classes of shares often have a total only in the last.
@@ -126,6 +129,7 @@ MONEY = [
     *COSTS,
     *GROSS_PROFIT,
     *NET_INCOME,
+    *INCOME_TO_COMMON,
 ]
 
 # How many days a figure covers. A balance is for a single day.
@@ -312,8 +316,9 @@ class Known:
             self.balance_end = max(self.balance_end or fact.end, fact.end)
             if fact.yearly:
                 self.year_end = max(self.year_end or fact.end, fact.end)
-        if fact.tag in NET_INCOME and any(a <= days <= b for a, b in (QUARTER, YEAR)):
-            self.income_end = max(self.income_end or fact.end, fact.end)
+        if fact.tag in NET_INCOME + INCOME_TO_COMMON:
+            if any(a <= days <= b for a, b in (QUARTER, YEAR)):
+                self.income_end = max(self.income_end or fact.end, fact.end)
 
     def get(self, tags: list[str], end: date, length=BALANCE) -> float | None:
         for tag in tags:
@@ -321,6 +326,16 @@ class Known:
                 if length[0] <= days <= length[1]:
                     return value
         return None
+
+    def agree(self, tag: str, other: str) -> bool:
+        """Whether two names were within 1% of each other every time the company gave both."""
+        return all(
+            isclose(value, self.values[other, end][days], rel_tol=0.01)
+            for (name, end), by_length in self.values.items()
+            if name == tag
+            for days, value in by_length.items()
+            if days in self.values.get((other, end), {})
+        )
 
     def assets_before(self, end: date, length: tuple[int, int]) -> date | None:
         """The balance sheet date about a quarter, or a year, before another one."""
@@ -428,29 +443,42 @@ def yearly_figures(known: Known) -> dict[str, float | None]:
 def quarterly_figures(known: Known) -> dict[str, float | None]:
     """From the latest quarter, which may be the last one of a year."""
     day = known.income_end
-    if day is None:
+    if day is None or (quarter := quarterly_income(known, day)) is None:
         return {}
-    income, length = known.get(NET_INCOME, day, QUARTER), QUARTER
-    if income is None:
-        income, length = fourth_quarter(known, day)
+    income, length = quarter
     before = known.assets_before(day, length)
-    if income is None or before is None or known.get(ASSETS, before) < MIN_ASSETS:
+    if before is None or known.get(ASSETS, before) < MIN_ASSETS:
         return {}
     return {"roaq": income / known.get(ASSETS, before)}
 
 
-def fourth_quarter(known: Known, day: date) -> tuple[float | None, tuple[int, int]]:
-    """Its income, which is the full year minus the first three quarters, and its length."""
-    for tag in NET_INCOME:
-        year = known.get([tag], day, YEAR)
+def quarterly_income(known: Known, day: date) -> tuple[float, tuple[int, int]] | None:
+    """The income for the quarter that ends on a day, and the quarter's length."""
+    for tags in (NET_INCOME, INCOME_TO_COMMON):
+        income = known.get(tags, day, QUARTER)
+        if income is not None:
+            return income, QUARTER
+        if last := fourth_quarter(known, day, [(tag, tag) for tag in tags]):
+            return last
+    # Some, such as Viatris, have one name for the year's income and another for the quarters'.
+    pairs = permutations(NET_INCOME + INCOME_TO_COMMON, 2)
+    return fourth_quarter(known, day, [pair for pair in pairs if known.agree(*pair)])
+
+
+def fourth_quarter(
+    known: Known, day: date, tags: list[tuple[str, str]]
+) -> tuple[float, tuple[int, int]] | None:
+    """The full year minus its first three quarters. Each pair of tags has one for each of them."""
+    for year_tag, rest_tag in tags:
+        year = known.get([year_tag], day, YEAR)
         if year is None:
             continue
         for length, rest in ((QUARTER, NINE_MONTHS), (LONG_QUARTER, THREE_SHORT_QUARTERS)):
             for days in range(length[0], length[1] + 1):
-                three_quarters = known.get([tag], day - timedelta(days=days), rest)
+                three_quarters = known.get([rest_tag], day - timedelta(days=days), rest)
                 if three_quarters is not None:
                     return year - three_quarters, length
-    return None, QUARTER
+    return None
 
 
 def share_figures(known: Known, day: date) -> dict[str, float]:
