@@ -79,4 +79,8 @@ React (Vite, TypeScript), FastAPI and SQLite. The website only reads the databas
 | `docs/` | The [brief](docs/brief.md), the [spec](docs/spec.md) with every rule, and the [decisions](docs/adr/) behind it |
 | `deploy/` | Scripts for hosting it, not used yet |
 
+## License
+
+The code is under the [MIT license](LICENSE). The data comes from others, under the terms above.
+
 Research, not investment advice.
