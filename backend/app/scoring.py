@@ -73,9 +73,45 @@ def add_combined_scores(stocks: list[dict], factors: list[dict]) -> list[dict]:
     ]
 
 
+def easter(year: int) -> date:
+    """Easter Sunday, by a rule that works from 1900 to 2099."""
+    moon = (225 - 11 * (year % 19) - 21) % 30 + 21
+    moon -= moon > 48
+    return date(year, 3, 1) + timedelta(moon + 6 - (year + year // 4 + moon + 1) % 7)
+
+
+def holidays(year: int) -> set[date]:
+    """The New York Stock Exchange's regular holidays. One-off closures can't be known ahead."""
+
+    def nth(n: int, weekday: int, month: int) -> date:
+        first = date(year, month, 1)
+        return first + timedelta((weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+    def day_off(month: int, day: int) -> date:
+        """Friday for a holiday on a Saturday, and Monday for one on a Sunday."""
+        holiday = date(year, month, day)
+        return holiday + timedelta({5: -1, 6: 1}.get(holiday.weekday(), 0))
+
+    monday, thursday = 0, 3
+    days = {
+        day_off(1, 1),
+        nth(3, monday, 1),  # Martin Luther King Jr. Day
+        nth(3, monday, 2),  # Washington's Birthday
+        easter(year) - timedelta(days=2),  # Good Friday
+        nth(1, monday, 6) - timedelta(days=7),  # Memorial Day, the last Monday in May
+        day_off(6, 19),  # Juneteenth, since 2022
+        day_off(7, 4),
+        nth(1, monday, 9),  # Labor Day
+        nth(4, thursday, 11),  # Thanksgiving
+        day_off(12, 25),
+    }
+    # The exchange opens as usual on 31 December, even if New Year's Day is a Saturday.
+    return {day for day in days if day.year == year}
+
+
 def is_stale(price_date: str, now: datetime) -> bool:
-    """Whether a weekday in New York has started since the price date."""
+    """Whether a trading day in New York has started since the price date."""
     day = date.fromisoformat(price_date) + timedelta(days=1)
-    while day.weekday() >= 5:
+    while day.weekday() >= 5 or day in holidays(day.year):
         day += timedelta(days=1)
     return day <= now.astimezone(ZoneInfo("America/New_York")).date()

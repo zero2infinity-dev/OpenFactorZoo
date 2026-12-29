@@ -13,7 +13,8 @@ PROJECT = Path(__file__).parents[2]
 STAND_INS = {
     "ssh": 'shift; exec sh -c "$*"',
     "scp": 'cp "$1" "${2#*:}"',
-    "docker": 'echo "$IMAGE $*" >> "$DOCKER_LOG"',
+    "docker": 'echo "$IMAGE $OWNER $*" >> "$DOCKER_LOG"',
+    "chown": 'echo "$*" > owner.txt',
 }
 
 
@@ -23,13 +24,12 @@ class Site:
         self.database = self.repo / "backend/data/app.db"
         self.log = folder / "docker.log"
         self.log.touch()
-        commands = folder / "commands"
-        commands.mkdir()
+        self.commands = folder / "commands"
+        self.commands.mkdir()
         for name, script in STAND_INS.items():
-            (commands / name).write_text(f"#!/bin/sh\n{script}\n")
-            (commands / name).chmod(0o755)
+            self.stand_in(name, script)
         self.env = {
-            "PATH": f"{commands}:{os.environ['PATH']}",
+            "PATH": f"{self.commands}:{os.environ['PATH']}",
             "APP_NAME": "OpenFactorZoo",
             "VPS_HOST": "nobody@made-up.invalid",
             "VPS_DIR": str(self.server),
@@ -41,6 +41,10 @@ class Site:
         shutil.copytree(PROJECT / "deploy", self.repo / "deploy")
         shutil.copy(PROJECT / ".gitignore", self.repo)
         self.git("init", "--quiet")
+
+    def stand_in(self, name: str, script: str) -> None:
+        (self.commands / name).write_text(f"#!/bin/sh\n{script}\n")
+        (self.commands / name).chmod(0o755)
 
     def git(self, *args: str) -> str:
         done = subprocess.run(
@@ -72,7 +76,7 @@ class Site:
         """Deploy, and give the image that was started."""
         done = self.deploy(*args)
         assert done.returncode == 0, done.stderr
-        image, command = self.log.read_text().splitlines()[-1].split(maxsplit=1)
+        image, self.owner, command = self.log.read_text().splitlines()[-1].split(maxsplit=2)
         assert command == "compose up -d"
         return image
 
@@ -124,6 +128,21 @@ def test_uncommitted_changes_can_be_rolled_back(site):
     changed = site.deployed("vps", "staging")
     assert changed.startswith(f"{committed}-")
     assert site.deployed("vps", "rollback", "staging") == committed
+
+
+def test_the_website_runs_as_the_owner_of_its_data(site):
+    site.commit("first")
+    site.deployed("vps", "staging")
+    assert site.owner == f"{os.getuid()}:{os.getgid()}"
+    folder = site.server / "OpenFactorZoo-staging"
+    assert not (folder / "owner.txt").exists()
+    # Someone who deploys as root owns the data, so give it away before the website starts.
+    site.stand_in("id", "echo 0")
+    site.commit("second")
+    for args in ("vps staging", "vps rollback staging"):
+        site.deployed(*args.split())
+        assert (folder / "owner.txt").read_text() == "-R 1000:1000 data\n"
+        (folder / "owner.txt").unlink()
 
 
 def test_a_rollback_needs_an_earlier_image(site):

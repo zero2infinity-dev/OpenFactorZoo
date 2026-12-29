@@ -11,7 +11,7 @@ const LINKS = [
 
 export default function App() {
   // Pages are ordinary links, so the address is all we need to choose one.
-  const path = window.location.pathname;
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
   const factor = path.match(/^\/factor\/([^/]+)$/);
   return (
     <>
@@ -29,8 +29,10 @@ export default function App() {
           <Method />
         ) : path === "/compare" ? (
           <Compare />
-        ) : (
+        ) : path === "/" ? (
           <Scoreboard />
+        ) : (
+          <h1>Page not found</h1>
         )}
       </main>
       <footer>

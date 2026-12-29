@@ -59,7 +59,12 @@ def months_back(days: pd.DatetimeIndex) -> pd.Index:
 
 
 def ranked(figures: pd.Series, favours: str) -> pd.Series:
-    """The percentage of the other stocks that each one beats, where a tie counts as half."""
+    """The percentage of the other stocks that each one beats, where a tie counts as half.
+
+    A stock with no others to beat has no score.
+    """
+    if len(figures) < 2:
+        return figures.iloc[:0]
     beaten = figures.rank(ascending=favours == "high") - 1
     return 100 * beaten / (len(figures) - 1)
 

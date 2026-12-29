@@ -17,8 +17,9 @@ from .sources import SourceError, fetch
 
 LISTS_URL = "https://www.nasdaqtrader.com/dynamic/SymDir"
 NOT_COMMON_STOCK = (
-    r"(?i)warrant|\brights?\b|\bunits?\b|preferred|depositar|depository|\bnotes?\b|debenture|"
+    r"(?i)warrant|\brights?\b|\bunits?\b|depositar|depository|\bnotes?\b|debenture|"
     r"\bfund\b|closed.end|\bETN|subordinated|\bAD[RS]s?\b(?!-)|"
+    r"preferred(?! bank\b)|"  # Preferred Bank is a company
     # Bonds, and certificates backed by them
     r"mortgage bonds|\bSTRATS\b|\bCorTS\b|certificates|\bTr Ct|\bTr Certs|"
     # Funds that don't call themselves one. Property companies use some of the same words.
@@ -110,7 +111,7 @@ def download_prices(tickers: list[str], start: str = FIRST_PRICE) -> Prices:
             batches.append(data[["Adj Close", "Close", "Stock Splits"]])
         except Exception as e:  # yfinance raises many kinds, and they all mean no prices
             raise SourceError(f"could not get prices from Yahoo: {e}") from e
-    data = pd.concat(batches, axis=1)
+    data = pd.concat(batches, axis=1, sort=True)
     close = data["Close"].dropna(axis=1, how="all")
     if close.shape[1] < ENOUGH * len(tickers):
         raise SourceError(

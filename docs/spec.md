@@ -1,6 +1,6 @@
 # Spec: OpenFactorZoo
 
-**Status:** Approved by the owner on 2026-12-13, including two later changes: the "last 15 years" figure and warning (AC-40), and the rebuild rules that came out of testing Yahoo's prices (AC-14, AC-20, AC-21, AC-23, AC-25 and AC-41). Changed again with their approval on 2026-12-14: rules for mistakes in the SEC's files (AC-42, AC-43, AC-44 and AC-45). And on 2026-12-26: future dates and tiny total assets (AC-46 and AC-47)  
+**Status:** Approved by the owner on 2026-12-13, including two later changes: the "last 15 years" figure and warning (AC-40), and the rebuild rules that came out of testing Yahoo's prices (AC-14, AC-20, AC-21, AC-23, AC-25 and AC-41). Changed again with their approval on 2026-12-14: rules for mistakes in the SEC's files (AC-42, AC-43, AC-44 and AC-45). On 2026-12-26: future dates and tiny total assets (AC-46 and AC-47). And on 2026-12-29: no old-price warning on market holidays (AC-39)  
 Acceptance criteria below are the test source. Changing an approved spec needs re-approval.
 
 ## Scope
@@ -221,7 +221,7 @@ Every page has a footer with the data credit and "Research, not investment advic
 - **AC-36** In the browser, entering two tickers shows them side by side with their prices, the price date, factor scores and combined scores. Reloading the address, or sharing it, shows the same comparison.
 - **AC-37** Stocks are ordered by combined score, highest first. Any stock less than 10 points behind the highest is marked "Too close to call", using unrounded scores. The page never calls a stock a winner, a buy or a sell.
 - **AC-38** The compare page always shows: "This is a tilt, not a prediction. Factors work on average across many stocks over many years, and any one stock can do the opposite. We have not tested this combined score." It also lists the two differences from the tested factors.
-- **AC-39** If a weekday in New York has started since the price date, the page shows "These are not today's prices. Run make scores to update." Friday's prices show no warning on Saturday or Sunday.
+- **AC-39** If a trading day in New York has started since the price date, the page shows "These are not today's prices. Run make scores to update." Weekends and the New York Stock Exchange's regular holidays aren't trading days, so Friday's prices show no warning on Saturday, Sunday or a holiday Monday.
 
 ## Open questions
 None block T1. Each has a default that will be built unless the owner says otherwise.

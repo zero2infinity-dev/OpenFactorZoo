@@ -228,6 +228,13 @@ def test_a_stock_is_ranked_only_against_stocks_with_data(run):
     assert sales["BAY"][1] == pytest.approx(100 * 6 / 7)
 
 
+def test_ac31_a_stock_with_no_others_to_beat_has_no_score(run):
+    result = run(without_accounts=[t for t in TICKERS if t != "OAK"])
+    from_prices = {"Mom12m", "Mom6m", "STreversal", "RealizedVol", "MaxRet"}
+    assert result.keys() == from_prices
+    assert all(by_stock.keys() == set(TICKERS) for by_stock in result.values())
+
+
 def test_momentum_and_reversal_count_back_from_the_price_date(run):
     # The price date is 19 June. One month before is 19 May, a Sunday, so the price used is from
     # Friday the 17th. Six months before is 19 December.

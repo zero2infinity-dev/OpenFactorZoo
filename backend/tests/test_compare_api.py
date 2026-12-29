@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.db import connect
-from app.scoring import is_stale
+from app.scoring import holidays, is_stale
 from tests.fixtures.made_up_market import save_factors
 
 # The example in the spec
@@ -229,10 +229,33 @@ FRIDAY, THURSDAY = "2026-12-11", "2026-12-10"
         (THURSDAY, "2026-12-11 05:00", True),
         (THURSDAY, "2026-12-12 15:00", True),  # Friday has started since
         (FRIDAY, "2027-03-01 12:00", True),
+        ("2026-12-24", "2026-12-25 15:00", False),  # Christmas Day, a Friday
+        ("2026-12-24", "2026-12-28 04:59", False),
+        ("2026-12-24", "2026-12-28 05:00", True),
+        ("2026-12-23", "2026-12-25 15:00", True),  # Christmas Eve was a trading day
+        ("2027-01-15", "2027-01-18 15:00", False),  # a holiday Monday
+        ("2027-01-15", "2027-01-19 05:00", True),
+        ("2026-12-31", "2027-01-03 15:00", False),  # over New Year
     ],
 )
-def test_ac39_prices_are_old_once_another_weekday_starts_in_new_york(price_date, now, stale):
+def test_ac39_prices_are_old_once_another_trading_day_starts_in_new_york(price_date, now, stale):
     assert is_stale(price_date, datetime.fromisoformat(now).replace(tzinfo=UTC)) == stale
+
+
+@pytest.mark.parametrize(
+    ("year", "days"),
+    [
+        (2024, "01-01 01-15 02-19 03-29 05-27 06-19 07-04 09-02 11-28 12-25"),
+        (2026, "01-01 01-19 02-16 04-03 05-25 06-19 07-03 09-07 11-26 12-25"),
+        # Holidays on a Saturday move to Friday, and those on a Sunday to Monday...
+        (2027, "01-01 01-18 02-15 03-26 05-31 06-18 07-05 09-06 11-25 12-24"),
+        # ...except New Year's Day, which has no day off instead of a Saturday.
+        (2022, "01-17 02-21 04-15 05-30 06-20 07-04 09-05 11-24 12-26"),
+    ],
+)
+def test_ac39_the_exchange_has_these_holidays(year, days):
+    assert sorted(f"{day:%m-%d}" for day in holidays(year)) == days.split()
+    assert {day.year for day in holidays(year)} == {year}
 
 
 def test_ac39_the_answer_says_whether_the_prices_are_old(compare):

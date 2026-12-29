@@ -71,12 +71,14 @@ def db_path() -> str:
 
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
+    """One transaction, so that everything read in it is from the same moment."""
     path = db_path()
     if path != ":memory:":
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("BEGIN")
     try:
         yield conn
         conn.commit()

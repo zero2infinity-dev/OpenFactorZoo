@@ -1,8 +1,9 @@
-# Used on the VPS by deploy.sh; IMAGE, PORT and APP are set per environment. Data lives in ./data next to this file.
+# Used on the VPS by deploy.sh, which sets IMAGE, PORT, APP and OWNER. Data lives in ./data next to this file.
 services:
   app:
     image: ${IMAGE}
     container_name: ${APP}
+    user: ${OWNER}
     restart: unless-stopped
     ports: ["127.0.0.1:${PORT}:8000"]
     volumes: ["./data:/data"]

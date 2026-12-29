@@ -30,8 +30,10 @@ case "$target" in
   vps)
     : "${VPS_HOST:?set VPS_HOST in .env}"; dir="${VPS_DIR:-/opt/apps}/$app-$env"
     port="$([ "$env" = production ] && echo "${PROD_PORT:-8100}" || echo "${STAGING_PORT:-8101}")"
+    # The website runs as the owner of its data, and never as root.
+    start="{ [ \$(id -u) != 0 ] || chown -R 1000:1000 data; } && OWNER=\$(ls -nd data | awk '{print \$3\":\"\$4}') APP=$app-$env PORT=$port docker compose up -d"
     if [ -n "$rollback" ]; then
-      run ssh "$VPS_HOST" "cd $dir && prev=\$(cat PREVIOUS_IMAGE) && cur=\$(cat CURRENT_IMAGE) && echo \$prev > CURRENT_IMAGE && echo \$cur > PREVIOUS_IMAGE && IMAGE=\$prev APP=$app-$env PORT=$port docker compose up -d"
+      run ssh "$VPS_HOST" "cd $dir && prev=\$(cat PREVIOUS_IMAGE) && cur=\$(cat CURRENT_IMAGE) && echo \$prev > CURRENT_IMAGE && echo \$cur > PREVIOUS_IMAGE && export IMAGE=\$prev && $start"
       exit 0
     fi
     db=backend/data/app.db
@@ -48,7 +50,7 @@ case "$target" in
     run scp deploy/docker-compose.yml "$VPS_HOST:$dir/docker-compose.yml"
     run scp "$copy/app.db" "$VPS_HOST:$dir/data/app.db.new"
     # Deploying the same image again must not make it its own rollback.
-    run ssh "$VPS_HOST" "cd $dir && { [ ! -f CURRENT_IMAGE ] || grep -qxF $tag CURRENT_IMAGE || cp CURRENT_IMAGE PREVIOUS_IMAGE; } && echo $tag > CURRENT_IMAGE && mv data/app.db.new data/app.db && IMAGE=$tag APP=$app-$env PORT=$port docker compose up -d"
+    run ssh "$VPS_HOST" "cd $dir && { [ ! -f CURRENT_IMAGE ] || grep -qxF $tag CURRENT_IMAGE || cp CURRENT_IMAGE PREVIOUS_IMAGE; } && echo $tag > CURRENT_IMAGE && mv data/app.db.new data/app.db && export IMAGE=$tag && $start"
     echo "Health check: curl -fsS http://127.0.0.1:$port/api/health (on the VPS, behind your reverse proxy)" ;;
   cloudflare)
     [ -z "$rollback" ] || stop "Rollback on Cloudflare: 'wrangler rollback' (Workers versions)."

@@ -1,3 +1,4 @@
+import warnings
 from datetime import date
 
 import numpy as np
@@ -206,6 +207,8 @@ def test_listed_stocks_are_common_shares_on_the_three_exchanges(tmp_path, monkey
         ("SAP SE ADS", False),
         ("Nanobiotix S.A. - ADSs", False),
         ("Mizuho Financial Group, Inc. Sponosred ADR (Japan)", False),
+        ("Adamas Trust, Inc. - 8.00% Series D Cumulative Redeemable Preferred Stock", False),
+        ("Preferred Bank - 8.00% Series A Preferred Stock", False),
         # Companies with much the same words in their names
         ("BlackRock, Inc. Common Stock", True),
         ("Invesco Mortgage Capital Inc. Common Stock", True),
@@ -214,6 +217,7 @@ def test_listed_stocks_are_common_shares_on_the_three_exchanges(tmp_path, monkey
         ("Office Properties Income Trust - Common shares of beneficial interest", True),
         ("Our Bond, Inc. - Common Stock", True),
         ("ADS-TEC ENERGY PLC - Ordinary Shares", True),
+        ("Preferred Bank - Common Stock", True),
     ],
 )
 def test_ac44_funds_and_bonds_are_told_from_companies_by_name(name, kept, tmp_path, monkeypatch):
@@ -274,6 +278,23 @@ def test_ac23_prices_count_as_failed_below_90_percent(monkeypatch):
     monkeypatch.setattr(rebuild.yf, "download", fake_yahoo(missing=51))
     with pytest.raises(SourceError, match="449 of 500"):
         rebuild.download_prices(tickers)
+
+
+def test_days_stay_in_order_when_batches_have_different_ones(monkeypatch):
+    def download(tickers, **_):
+        data = fake_yahoo(missing=0)(tickers)
+        return data.drop(data.index[1 if tickers == ["S0"] else 0])
+
+    monkeypatch.setattr(rebuild.yf, "download", download)
+    monkeypatch.setattr(rebuild, "BATCH", 1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # pandas warns that it will stop sorting them for us
+        prices = rebuild.download_prices(["S0", "S1"])
+    assert [str(day.date()) for day in prices.close.index] == [
+        "2013-01-01",
+        "2013-01-02",
+        "2013-01-03",
+    ]
 
 
 def test_an_adjusted_price_below_zero_counts_as_missing(monkeypatch):

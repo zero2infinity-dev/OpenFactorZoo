@@ -1,7 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -35,4 +35,6 @@ if os.path.isdir(_static):
 
     @app.get("/{path:path}")
     def spa(path: str) -> FileResponse:
+        if path.split("/")[0] == "api":
+            raise HTTPException(404)
         return FileResponse(f"{_static}/index.html")
