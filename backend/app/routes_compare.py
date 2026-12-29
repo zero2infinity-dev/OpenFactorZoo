@@ -64,16 +64,17 @@ def read_factors(conn, stocks: list[dict]) -> list[dict]:
     ):
         slug = row["slug"]
         factor = {"slug": slug, "name": row["name"], "group": row["group_name"], "left_out": None}
-        if slug in scored:
+        # A refresh can change this after the scores were worked out, so having scores isn't enough.
+        reason = unusable(row["verdict"], row["rebuilt"], row["reliability"])
+        if reason or slug not in scored:
+            factor |= dict.fromkeys(("figure", "favours", "unit"))
+            factor["left_out"] = reason or "Not in the latest scores"
+        else:
             factor |= FIGURES[slug]._asdict()
             if without := [s["ticker"] for s in stocks if slug not in s["scores"]]:
                 factor["left_out"] = f"No data for {either(without)}"
             else:
                 used[slug] = (row["group_name"], row["kept"])
-        else:
-            reason = unusable(row["verdict"], row["rebuilt"], row["reliability"])
-            factor |= dict.fromkeys(("figure", "favours", "unit"))
-            factor["left_out"] = reason or "Not in the latest scores"
         factors.append(factor)
     weight = weights(used)
     return [f | {"used": f["slug"] in used, "weight": weight.get(f["slug"])} for f in factors]
@@ -87,6 +88,9 @@ def compare_stocks(tickers: str = "") -> dict:
             raise HTTPException(409, "No scores yet. Run make scores.")
         stocks = read_stocks(conn, chosen_tickers(tickers))
         factors = read_factors(conn, stocks)
+    shown = {f["slug"] for f in factors if f["figure"]}
+    for stock in stocks:
+        stock["scores"] = {slug: s for slug, s in stock["scores"].items() if slug in shown}
     return {
         "price_date": run["price_date"],
         "stale": is_stale(run["price_date"], datetime.now(UTC)),

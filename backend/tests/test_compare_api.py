@@ -132,6 +132,31 @@ def test_the_answer_says_why_each_other_factor_is_left_out(compare):
 
 
 @pytest.mark.parametrize(
+    ("sp_now", "reason"),
+    [
+        (("Value", "dead", "medium", -5.0, True), "Not Alive"),
+        (("Value", "weakened", "medium", 0.4, True), "Not Alive"),
+        (("Value", "alive", "low", 0.8, True), "Alive, but its reliability is Low"),
+        (("Value", "alive", "medium", 0.8, False), "Alive, but we haven't rebuilt it yet"),
+    ],
+)
+def test_ac28_a_factor_we_can_no_longer_use_stops_counting_before_the_next_run(
+    compare, sp_now, reason
+):
+    save_scores(SCORES)
+    save_factors(FACTORS | {"SP": sp_now})  # a refresh, with no new scores since
+    body = compare("AAA,BBB").json()
+    # The same as if SP had never been scored, so BMdec has the group's whole weight.
+    assert weights(body) == {"BMdec": 0.60, "SP": None, "Mom6m": 1.00, "GP": 0.50}
+    assert combined(body) == pytest.approx(
+        {"AAA": (0.6 * 90 + 40 + 0.5 * 60) / 2.1, "BBB": (0.6 * 20 + 80 + 0.5 * 20) / 2.1}
+    )
+    (sp,) = [f for f in body["factors"] if f["slug"] == "SP"]
+    assert (sp["used"], sp["left_out"], sp["figure"]) == (False, reason, None)
+    assert all(s["scores"].keys() == {"BMdec", "Mom6m", "GP"} for s in body["stocks"])
+
+
+@pytest.mark.parametrize(
     "tickers", ["aaa,bbb-b", "AAA,BBB.B", " Aaa , bbb.b ", "AAA,BBB-B,aaa,BBB.B", "AAA,,BBB-B"]
 )
 def test_ac35_tickers_work_in_any_case_with_either_mark_and_once_each(compare, tickers):
