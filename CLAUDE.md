@@ -17,5 +17,6 @@ Web app: React (Vite, TypeScript) front end, FastAPI back end, SQLite. Built wit
 ## Rules
 - The approved `docs/spec.md` is the contract. Test names cite AC ids. Don't edit the spec or tests to fit the code.
 - API routes live under `/api`. SQLite via stdlib `sqlite3` with parameterised queries only. Schema changes go in `db.SCHEMA` and must be idempotent.
-- Never do: merge, push to main, run `deploy.sh ... production`, touch `.env*`, `.github/`, or put secrets in the repo.
+- Pushing to `main` is allowed.
+- Never do: merge, run `deploy.sh ... production`, touch `.env*`, `.github/`, or put secrets in the repo.
 - Keep it small: no new dependency without an ADR.
