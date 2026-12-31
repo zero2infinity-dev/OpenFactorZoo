@@ -13,6 +13,10 @@ A factor is a rule for picking stocks, such as buying cheap companies or recent 
 
 These use data to December 2025, before trading costs.
 
+![The scoreboard: each factor with its returns before and after its paper, and a verdict](docs/images/scoreboard.png)
+
+![The page for 6-month momentum: a chart of its returns since 1964, with the year its paper came out marked](docs/images/factor-page.png)
+
 ## What's in it
 
 - **Scoreboard:** every factor with its verdict, which you can sort and filter.
